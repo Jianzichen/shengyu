@@ -357,6 +357,9 @@ final class ChineseSources {
         throw new Catalog.Restricted();
     }
 
+    // Adapted from mytv-android/myMusic's native KuwoProvider.kt (AGPL-3.0).
+    // Tinghe 0.6.0 (2026-11-24) ports the request and quality selection to Java
+    // and integrates Tinghe's media validation and Sonos quality policy.
     private static Catalog.Media kuwoAudio(Catalog.Track track, String rid, Quality quality) throws IOException, JSONException {
         Catalog.Media best = null;
         IOException failure = null;

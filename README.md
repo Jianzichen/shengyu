@@ -25,3 +25,9 @@
 ```
 
 调试 APK 生成于 `app/build/outputs/apk/debug/app-debug.apk`，可安装到 Android 8.0 及以上设备。
+
+## 许可证与上游来源
+
+听合以 [GNU AGPL-3.0](LICENSE) 发布。
+
+酷我直连取流的请求构造和音质尝试顺序改写自 [myMusic 的 `KuwoProvider.kt`](https://github.com/mytv-android/myMusic/blob/main/app/src/main/java/com/mytv/mymusic/data/native/KuwoProvider.kt)。听合 0.6.0（2026-11-24 初始提交）将这部分逻辑移植到 Java，并接入听合的试播检查、整曲验证与 Sonos 音质策略。上游采用 [GNU AGPL-3.0](https://github.com/mytv-android/myMusic/blob/main/LICENSE)。
