@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
@@ -124,6 +125,8 @@ public final class PlaybackService extends Service {
     private ConnectivityManager connectivity;
     private ConnectivityManager.NetworkCallback networkCallback;
     private boolean resumeOnNetworkRestore;
+    private String lastNotifiedSignature = "";
+    private String lastMetadataSignature = "";
     private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) && output == null) {
@@ -156,8 +159,11 @@ public final class PlaybackService extends Service {
         channel.setShowBadge(false);
         notifications.createNotificationChannel(channel);
 
-        mediaSession = new MediaSession(this, "TinghePlayback");
+        mediaSession = new MediaSession(this, "ShengyuPlayback");
         mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        Intent mediaButtonIntent = new Intent(Intent.ACTION_MEDIA_BUTTON, null, this, PlaybackService.class);
+        mediaSession.setMediaButtonReceiver(PendingIntent.getService(
+                this, 4, mediaButtonIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         mediaSession.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { resume(); }
             @Override public void onPause() { pause(); }
@@ -429,7 +435,8 @@ public final class PlaybackService extends Service {
         }
         position = clamped;
         saveSession(true);
-        publish();
+        syncPlaybackStateOnly();
+        publishProgressOnly();
     }
 
     void adjustRemoteVolume(int delta) {
@@ -718,7 +725,7 @@ public final class PlaybackService extends Service {
         } else if (player != null && prepared && player.isPlaying()) {
             position = player.getCurrentPosition();
             saveSession(false);
-            publish();
+            publishProgressOnly();
             schedule(500);
         }
     }
@@ -875,21 +882,45 @@ public final class PlaybackService extends Service {
             if (state == PlaybackState.STATE_STOPPED || state == PlaybackState.STATE_ERROR) {
                 stopForeground(STOP_FOREGROUND_DETACH);
                 foreground = false;
+                lastNotifiedSignature = "";
                 if (notifications != null) notifications.notify(NOTIFICATION, buildMediaNotification());
-            } else if (notifications != null) {
-                notifications.notify(NOTIFICATION, buildMediaNotification());
+            } else {
+                notifyIfChanged();
             }
         }
     }
 
     private void promote() {
+        syncMediaSession();
         Notification notification = buildMediaNotification();
         if (!foreground) {
-            startForeground(NOTIFICATION, notification);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION, notification);
+            }
             foreground = true;
-        } else if (notifications != null) {
-            notifications.notify(NOTIFICATION, notification);
+            lastNotifiedSignature = notificationSignature();
+        } else {
+            notifyIfChanged();
         }
+    }
+
+    private String notificationSignature() {
+        boolean isPlaying = state == PlaybackState.STATE_PLAYING || (state == PlaybackState.STATE_BUFFERING && playWhenReady);
+        String title = track == null ? "" : track.title();
+        String artist = track == null ? "" : track.artist();
+        String outName = output == null ? "" : output.name();
+        int coverId = playerCover == null ? 0 : System.identityHashCode(playerCover);
+        return title + "|" + artist + "|" + outName + "|" + isPlaying + "|" + coverId;
+    }
+
+    private void notifyIfChanged() {
+        if (!foreground || notifications == null) return;
+        String sig = notificationSignature();
+        if (sig.equals(lastNotifiedSignature)) return;
+        lastNotifiedSignature = sig;
+        notifications.notify(NOTIFICATION, buildMediaNotification());
     }
 
     private Notification buildMediaNotification() {
@@ -918,6 +949,7 @@ public final class PlaybackService extends Service {
                 .setSubText(output != null ? output.name() : "声屿")
                 .setContentIntent(open)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setColorized(true)
                 .setShowWhen(false)
                 .setOngoing(isPlaying)
                 .setOnlyAlertOnce(true)
@@ -939,19 +971,32 @@ public final class PlaybackService extends Service {
         if (mediaSession == null) return;
         if (!mediaSession.isActive()) mediaSession.setActive(true);
         if (track != null) {
-            String artist = track.artist().isEmpty() ? "未知艺人" : track.artist();
-            MediaMetadata.Builder meta = new MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, track.audio())
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, track.title())
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-                    .putString(MediaMetadata.METADATA_KEY_ALBUM, output != null ? output.name() : "声屿")
-                    .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(0, duration));
-            if (playerCover != null && !playerCover.isRecycled()) {
-                meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, playerCover);
-                meta.putBitmap(MediaMetadata.METADATA_KEY_ART, playerCover);
+            int coverId = playerCover == null ? 0 : System.identityHashCode(playerCover);
+            String metaSig = track.audio() + "|" + track.title() + "|" + track.artist() + "|" + duration + "|" + coverId;
+            if (!metaSig.equals(lastMetadataSignature)) {
+                lastMetadataSignature = metaSig;
+                String artist = track.artist().isEmpty() ? "未知艺人" : track.artist();
+                String album = output != null ? output.name() : "声屿";
+                MediaMetadata.Builder meta = new MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, track.audio())
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, track.title())
+                        .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, track.title())
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                        .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, artist)
+                        .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(0, duration));
+                if (playerCover != null && !playerCover.isRecycled()) {
+                    meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, playerCover);
+                    meta.putBitmap(MediaMetadata.METADATA_KEY_ART, playerCover);
+                }
+                mediaSession.setMetadata(meta.build());
             }
-            mediaSession.setMetadata(meta.build());
         }
+        syncPlaybackStateOnly();
+    }
+
+    private void syncPlaybackStateOnly() {
+        if (mediaSession == null) return;
         float speed = state == PlaybackState.STATE_PLAYING ? 1.0f : 0f;
         PlaybackState playbackState = new PlaybackState.Builder()
                 .setActions(MEDIA_ACTIONS)
@@ -959,17 +1004,22 @@ public final class PlaybackService extends Service {
                 .build();
         mediaSession.setPlaybackState(playbackState);
     }
+
     private Snapshot snapshot() {
         return new Snapshot(index >= 0 ? queue.get(index) : null, track, output, state,
                 position, duration, index, volume, message, quality, order.mode(), adjacentPlayable(-1) >= 0,
                 adjacentPlayable(1) >= 0, playerCover);
     }
 
+    private void publishProgressOnly() {
+        if (listener != null) listener.accept(snapshot());
+    }
+
     private void publish() {
         CoverRequest request = track == null ? null : new CoverRequest(track, index >= 0 ? queue.get(index).first() : track);
         if (!java.util.Objects.equals(coverRequest, request)) loadMediaCover(request);
         syncMediaSession();
-        if (foreground && notifications != null) notifications.notify(NOTIFICATION, buildMediaNotification());
+        notifyIfChanged();
         if (listener != null) listener.accept(snapshot());
     }
     private void loadMediaCover(CoverRequest request) {
