@@ -5,6 +5,7 @@ local.properties
 *.iml
 /output/
 *.apk
+!releases/*.apk
 *.aab
 *.jks
 *.keystore
