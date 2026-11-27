@@ -5,14 +5,27 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.MediaMetadata;
 import android.media.MediaPlayer;
+import android.media.VolumeProvider;
+import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -29,8 +42,20 @@ import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
 public final class PlaybackService extends Service {
-    private static final String PLAYBACK_CHANNEL = "playback_service";
+    private static final String PLAYBACK_CHANNEL = "playback_media_v2";
     private static final int NOTIFICATION = 42;
+    private static final String ACTION_PREV = "com.tinghe.music.action.PREV";
+    private static final String ACTION_TOGGLE = "com.tinghe.music.action.TOGGLE";
+    private static final String ACTION_NEXT = "com.tinghe.music.action.NEXT";
+    private static final long LOCAL_PREPARE_TIMEOUT_MS = 8_000L;
+    private static final long LOCAL_LOSSLESS_PREPARE_TIMEOUT_MS = 10_000L;
+    private static final long MEDIA_ACTIONS = PlaybackState.ACTION_PLAY
+            | PlaybackState.ACTION_PAUSE
+            | PlaybackState.ACTION_PLAY_PAUSE
+            | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            | PlaybackState.ACTION_SKIP_TO_NEXT
+            | PlaybackState.ACTION_SEEK_TO
+            | PlaybackState.ACTION_STOP;
     private static final AudioAttributes AUDIO = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
 
@@ -89,6 +114,23 @@ public final class PlaybackService extends Service {
     private AudioManager audio;
     private AudioFocusRequest focus;
     private PowerManager.WakeLock castWake;
+    private WifiManager.WifiLock wifiLock;
+    private MediaSession mediaSession;
+    private VolumeProvider remoteVolumeProvider;
+    private NotificationManager notifications;
+    private SharedPreferences statePrefs;
+    private long lastSavedAt;
+    private boolean noisyRegistered;
+    private ConnectivityManager connectivity;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private boolean resumeOnNetworkRestore;
+    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) && output == null) {
+                pause();
+            }
+        }
+    };
     private Consumer<Snapshot> listener;
     private AudioRelay relay;
     private Renderer.Device workerDevice;
@@ -99,28 +141,110 @@ public final class PlaybackService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         fallback = new PlaybackFallback(this, new LxSources(this), sources);
-        NotificationManager notifications = getSystemService(NotificationManager.class);
+        notifications = getSystemService(NotificationManager.class);
         notifications.cancel(43);
         notifications.deleteNotificationChannel("media_playback_compat");
         notifications.deleteNotificationChannel("media_playback");
         notifications.deleteNotificationChannel("music");
-        NotificationChannel channel = new NotificationChannel(PLAYBACK_CHANNEL, "后台播放", NotificationManager.IMPORTANCE_LOW);
-        channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
+        notifications.deleteNotificationChannel("playback_service");
+        notifications.deleteNotificationChannel("playback_media");
+        NotificationChannel channel = new NotificationChannel(PLAYBACK_CHANNEL, "媒体播放控制", NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         channel.setSound(null, null);
         channel.enableVibration(false);
+        channel.enableLights(false);
         channel.setShowBadge(false);
         notifications.createNotificationChannel(channel);
+
+        mediaSession = new MediaSession(this, "TinghePlayback");
+        mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        mediaSession.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { resume(); }
+            @Override public void onPause() { pause(); }
+            @Override public void onSkipToPrevious() { step(-1); }
+            @Override public void onSkipToNext() { step(1); }
+            @Override public void onSeekTo(long pos) { seek(pos); }
+            @Override public void onStop() { pause(); }
+        }, main);
+        mediaSession.setActive(true);
+
         audio = getSystemService(AudioManager.class);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(AUDIO)
                 .setWillPauseWhenDucked(false).setOnAudioFocusChangeListener(this::onAudioFocusChange, main).build();
         castWake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Tinghe:Cast");
         castWake.setReferenceCounted(false);
+        WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
+        if (wifi != null) {
+            int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+            wifiLock = wifi.createWifiLock(mode, "Tinghe:Stream");
+            wifiLock.setReferenceCounted(false);
+        }
+        IntentFilter noisy = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(noisyReceiver, noisy, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(noisyReceiver, noisy);
+        }
+        noisyRegistered = true;
+        registerNetworkMonitor();
+        statePrefs = getSharedPreferences("playback_state", MODE_PRIVATE);
+        restoreLastSession();
+    }
+
+    private void registerNetworkMonitor() {
+        connectivity = getSystemService(ConnectivityManager.class);
+        if (connectivity == null) return;
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network network) {
+                main.post(() -> handleNetworkRestored());
+            }
+
+            @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    main.post(() -> handleNetworkRestored());
+                }
+            }
+        };
+        try {
+            connectivity.registerDefaultNetworkCallback(networkCallback);
+        } catch (Exception ignored) {
+            networkCallback = null;
+        }
+    }
+
+    private boolean isNetworkOnline() {
+        if (connectivity == null) return true;
+        try {
+            Network active = connectivity.getActiveNetwork();
+            if (active == null) return false;
+            NetworkCapabilities caps = connectivity.getNetworkCapabilities(active);
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception ignored) {
+            return true;
+        }
+    }
+
+    private void handleNetworkRestored() {
+        if (!resumeOnNetworkRestore || track == null) return;
+        resumeOnNetworkRestore = false;
+        long resumePos = Math.max(0, position);
+        startCurrent(firstChoice, resumePos, true);
     }
 
     @Override public IBinder onBind(Intent intent) { return binder; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        return START_NOT_STICKY;
+        if (intent != null && intent.getAction() != null) {
+            switch (intent.getAction()) {
+                case ACTION_PREV -> step(-1);
+                case ACTION_TOGGLE -> toggle();
+                case ACTION_NEXT -> step(1);
+                default -> {}
+            }
+        }
+        if (track != null || foreground) promote();
+        return START_STICKY;
     }
 
     void observe(Consumer<Snapshot> callback) {
@@ -186,6 +310,7 @@ public final class PlaybackService extends Service {
         if (output == null ? device == null : output.equals(device)) return;
         output = device;
         volume = -1;
+        updateMediaSessionVolumeRouting();
         if (track == null) {
             publish();
             if (device != null) readIdleVolume(device);
@@ -227,7 +352,7 @@ public final class PlaybackService extends Service {
 
     private void resume() {
         if (track == null) return;
-        if (resumeOnFocusGain) return;
+        resumeOnFocusGain = false;
         if (state == PlaybackState.STATE_ERROR || state == PlaybackState.STATE_STOPPED) {
             startCurrent(firstChoice, 0, true);
             return;
@@ -242,11 +367,14 @@ public final class PlaybackService extends Service {
             schedule(250);
         } else if (player != null && prepared) {
             startLocal();
+        } else {
+            startCurrent(firstChoice, position, true);
         }
     }
 
     private void pause() {
         resumeOnFocusGain = false;
+        resumeOnNetworkRestore = false;
         playWhenReady = false;
         if (track == null) return;
         if (output != null && activeDevice != null) {
@@ -258,6 +386,7 @@ public final class PlaybackService extends Service {
             }
             releaseFocus();
         }
+        saveSession(true);
         setState(PlaybackState.STATE_PAUSED, "");
     }
 
@@ -299,7 +428,47 @@ public final class PlaybackService extends Service {
             pendingSeek = clamped;
         }
         position = clamped;
+        saveSession(true);
         publish();
+    }
+
+    void adjustRemoteVolume(int delta) {
+        if (output == null) return;
+        int base = volume >= 0 ? volume : 30;
+        int target = Math.max(0, Math.min(100, base + delta));
+        volume = target;
+        if (remoteVolumeProvider != null) remoteVolumeProvider.setCurrentVolume(target);
+        publish();
+        changeVolume(target);
+    }
+
+    private void updateMediaSessionVolumeRouting() {
+        if (mediaSession == null) return;
+        if (output == null) {
+            remoteVolumeProvider = null;
+            mediaSession.setPlaybackToLocal(AUDIO);
+        } else {
+            int initial = volume >= 0 ? volume : 30;
+            remoteVolumeProvider = new VolumeProvider(VolumeProvider.VOLUME_CONTROL_ABSOLUTE, 100, initial) {
+                @Override public void onSetVolumeTo(int target) {
+                    main.post(() -> {
+                        int clamped = Math.max(0, Math.min(100, target));
+                        volume = clamped;
+                        setCurrentVolume(clamped);
+                        publish();
+                        changeVolume(clamped);
+                    });
+                }
+
+                @Override public void onAdjustVolume(int direction) {
+                    main.post(() -> {
+                        if (direction > 0) adjustRemoteVolume(4);
+                        else if (direction < 0) adjustRemoteVolume(-4);
+                    });
+                }
+            };
+            mediaSession.setPlaybackToRemote(remoteVolumeProvider);
+        }
     }
 
     void changeVolume(int value) {
@@ -312,6 +481,7 @@ public final class PlaybackService extends Service {
                 main.post(() -> {
                     if (revision == currentRevision && selected.equals(output)) {
                         volume = value;
+                        if (remoteVolumeProvider != null) remoteVolumeProvider.setCurrentVolume(value);
                         publish();
                     }
                 });
@@ -326,6 +496,7 @@ public final class PlaybackService extends Service {
     }
 
     private void startCurrent(Catalog.Track preferred, long from, boolean play, boolean advancing) {
+        resumeOnNetworkRestore = false;
         advancingQueue = advancing;
         Catalog.Song song = queue.get(index);
         Catalog.Track original = preferred == null ? song.first() : preferred;
@@ -336,10 +507,11 @@ public final class PlaybackService extends Service {
         pendingSeek = from;
         resolution = fallback.session(original, output != null && output.sonos()
                 ? Catalog.Quality.SONOS : Catalog.Quality.BEST);
-        select();
+        saveSession(true);
+        select("");
     }
 
-    private void select() {
+    private void select(String statusDetail) {
         int currentRevision = ++revision;
         if (selectionTask != null) selectionTask.cancel(true);
         main.removeCallbacks(tick);
@@ -351,7 +523,7 @@ public final class PlaybackService extends Service {
         position = pendingSeek;
         duration = track.duration();
         quality = "";
-        setState(PlaybackState.STATE_BUFFERING, "");
+        setState(PlaybackState.STATE_BUFFERING, statusDetail);
         promote();
         if (output == null) network.execute(() -> closeRemote(true));
         PlaybackFallback.Session session = resolution;
@@ -397,9 +569,10 @@ public final class PlaybackService extends Service {
         position = pendingSeek;
         duration = track.duration();
         setState(PlaybackState.STATE_BUFFERING, "");
+        long prepareTimeout = media.lossless() ? LOCAL_LOSSLESS_PREPARE_TIMEOUT_MS : LOCAL_PREPARE_TIMEOUT_MS;
         main.postDelayed(() -> {
             if (currentRevision == revision && output == null && !prepared) fallback();
-        }, PlaybackFallback.STEP_MS);
+        }, prepareTimeout);
         if (output == null) local(currentRevision, media);
         else cast(currentRevision, output, new Catalog.Media(track, media.address(), media.type(), media.rate(), media.flac()));
     }
@@ -491,6 +664,7 @@ public final class PlaybackService extends Service {
                     activeDevice = controller;
                     activeUri = address;
                     volume = readyVolume;
+                    if (remoteVolumeProvider != null && readyVolume >= 0) remoteVolumeProvider.setCurrentVolume(readyVolume);
                     remoteDeadline = SystemClock.elapsedRealtime() + 15_000;
                     if (!playWhenReady) remoteAction(Renderer::pause, "无法暂停投放");
                     schedule(200);
@@ -543,6 +717,7 @@ public final class PlaybackService extends Service {
             });
         } else if (player != null && prepared && player.isPlaying()) {
             position = player.getCurrentPosition();
+            saveSession(false);
             publish();
             schedule(500);
         }
@@ -622,10 +797,11 @@ public final class PlaybackService extends Service {
         if (activeHit == null) return;
         fallback.failed(resolution, activeHit);
         pendingSeek = position;
-        select();
+        select("原音源不可用，正在自动换源…");
     }
 
     private void failPlayback(String detail) {
+        boolean shouldWaitNetwork = playWhenReady && !isNetworkOnline();
         revision++;
         main.removeCallbacks(tick);
         releasePlayer();
@@ -634,7 +810,12 @@ public final class PlaybackService extends Service {
         activeUri = null;
         quality = "";
         network.execute(() -> closeRemote(true));
-        setState(PlaybackState.STATE_ERROR, detail);
+        if (shouldWaitNetwork) {
+            resumeOnNetworkRestore = true;
+            setState(PlaybackState.STATE_ERROR, "网络已断开，恢复网络后将自动续播");
+        } else {
+            setState(PlaybackState.STATE_ERROR, detail);
+        }
     }
 
     private void schedule(long delay) {
@@ -674,33 +855,109 @@ public final class PlaybackService extends Service {
     private void setState(int next, String detail) {
         state = next;
         message = detail;
-        boolean needsWake = output != null && (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING);
+        boolean activeAudio = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING;
+        boolean needsWake = output != null && activeAudio;
         long time = SystemClock.elapsedRealtime();
-        if (needsWake && (!castWake.isHeld() || time > wakeUntil - 5_000)) {
-            castWake.acquire(25_000);
-            wakeUntil = time + 25_000;
+        if (needsWake && (!castWake.isHeld() || time > wakeUntil - 10_000)) {
+            castWake.acquire(60_000);
+            wakeUntil = time + 60_000;
         }
         if (!needsWake && castWake.isHeld()) {
             castWake.release();
             wakeUntil = 0;
         }
+        if (wifiLock != null) {
+            if (activeAudio && !wifiLock.isHeld()) wifiLock.acquire();
+            else if (!activeAudio && wifiLock.isHeld()) wifiLock.release();
+        }
         publish();
-        if (foreground && (state == PlaybackState.STATE_STOPPED || state == PlaybackState.STATE_ERROR)) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            foreground = false;
+        if (foreground) {
+            if (state == PlaybackState.STATE_STOPPED || state == PlaybackState.STATE_ERROR) {
+                stopForeground(STOP_FOREGROUND_DETACH);
+                foreground = false;
+                if (notifications != null) notifications.notify(NOTIFICATION, buildMediaNotification());
+            } else if (notifications != null) {
+                notifications.notify(NOTIFICATION, buildMediaNotification());
+            }
         }
     }
 
     private void promote() {
-        if (foreground) return;
-        Intent launch = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent open = PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new Notification.Builder(this, PLAYBACK_CHANNEL)
-                .setSmallIcon(R.drawable.notification_icon).setContentTitle("听合")
-                .setContentText("后台播放").setContentIntent(open).setShowWhen(false)
-                .setOngoing(true).setVisibility(Notification.VISIBILITY_SECRET).build();
-        startForeground(NOTIFICATION, notification);
-        foreground = true;
+        Notification notification = buildMediaNotification();
+        if (!foreground) {
+            startForeground(NOTIFICATION, notification);
+            foreground = true;
+        } else if (notifications != null) {
+            notifications.notify(NOTIFICATION, notification);
+        }
+    }
+
+    private Notification buildMediaNotification() {
+        Intent launch = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent open = PendingIntent.getActivity(this, 0, launch,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        boolean isPlaying = state == PlaybackState.STATE_PLAYING || (state == PlaybackState.STATE_BUFFERING && playWhenReady);
+        String title = track == null ? "声屿" : track.title();
+        String subtitle = track == null ? "准备播放"
+                : (output != null ? "正在投放：" + output.name() + " · " + track.artist() : track.artist());
+        Notification.Action prev = new Notification.Action.Builder(
+                Icon.createWithResource(this, R.drawable.ic_media_prev), "上一首", serviceAction(ACTION_PREV, 1)).build();
+        Notification.Action toggle = new Notification.Action.Builder(
+                Icon.createWithResource(this, isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play),
+                isPlaying ? "暂停" : "播放", serviceAction(ACTION_TOGGLE, 2)).build();
+        Notification.Action next = new Notification.Action.Builder(
+                Icon.createWithResource(this, R.drawable.ic_media_next), "下一首", serviceAction(ACTION_NEXT, 3)).build();
+        Notification.MediaStyle style = new Notification.MediaStyle()
+                .setMediaSession(mediaSession.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2);
+        Notification.Builder builder = new Notification.Builder(this, PLAYBACK_CHANNEL)
+                .setSmallIcon(R.drawable.notification_icon)
+                .setContentTitle(title)
+                .setContentText(subtitle)
+                .setSubText(output != null ? output.name() : "声屿")
+                .setContentIntent(open)
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setShowWhen(false)
+                .setOngoing(isPlaying)
+                .setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .addAction(prev)
+                .addAction(toggle)
+                .addAction(next)
+                .setStyle(style);
+        if (playerCover != null && !playerCover.isRecycled()) builder.setLargeIcon(playerCover);
+        return builder.build();
+    }
+
+    private PendingIntent serviceAction(String action, int code) {
+        Intent intent = new Intent(this, PlaybackService.class).setAction(action);
+        return PendingIntent.getService(this, code, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private void syncMediaSession() {
+        if (mediaSession == null) return;
+        if (!mediaSession.isActive()) mediaSession.setActive(true);
+        if (track != null) {
+            String artist = track.artist().isEmpty() ? "未知艺人" : track.artist();
+            MediaMetadata.Builder meta = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, track.audio())
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, track.title())
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, output != null ? output.name() : "声屿")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(0, duration));
+            if (playerCover != null && !playerCover.isRecycled()) {
+                meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, playerCover);
+                meta.putBitmap(MediaMetadata.METADATA_KEY_ART, playerCover);
+            }
+            mediaSession.setMetadata(meta.build());
+        }
+        float speed = state == PlaybackState.STATE_PLAYING ? 1.0f : 0f;
+        PlaybackState playbackState = new PlaybackState.Builder()
+                .setActions(MEDIA_ACTIONS)
+                .setState(state, Math.max(0, position), speed, SystemClock.elapsedRealtime())
+                .build();
+        mediaSession.setPlaybackState(playbackState);
     }
     private Snapshot snapshot() {
         return new Snapshot(index >= 0 ? queue.get(index) : null, track, output, state,
@@ -711,6 +968,8 @@ public final class PlaybackService extends Service {
     private void publish() {
         CoverRequest request = track == null ? null : new CoverRequest(track, index >= 0 ? queue.get(index).first() : track);
         if (!java.util.Objects.equals(coverRequest, request)) loadMediaCover(request);
+        syncMediaSession();
+        if (foreground && notifications != null) notifications.notify(NOTIFICATION, buildMediaNotification());
         if (listener != null) listener.accept(snapshot());
     }
     private void loadMediaCover(CoverRequest request) {
@@ -736,7 +995,66 @@ public final class PlaybackService extends Service {
         });
     }
 
+    private void saveSession(boolean force) {
+        if (statePrefs == null || queue.isEmpty() || index < 0 || index >= queue.size()) return;
+        long nowMs = SystemClock.elapsedRealtime();
+        if (!force && nowMs - lastSavedAt < 4_000L) return;
+        lastSavedAt = nowMs;
+        try {
+            int limit = Math.min(queue.size(), 50);
+            int start = index >= limit ? index - limit + 1 : 0;
+            int savedIndex = index - start;
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (int i = start; i < start + limit && i < queue.size(); i++) {
+                arr.put(queue.get(i).json());
+            }
+            statePrefs.edit()
+                    .putString("queue", arr.toString())
+                    .putInt("index", savedIndex)
+                    .putLong("position", Math.max(0, position))
+                    .putLong("duration", Math.max(0, duration))
+                    .putString("mode", order.mode().name())
+                    .apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void restoreLastSession() {
+        if (statePrefs == null) return;
+        String raw = statePrefs.getString("queue", "");
+        if (raw.isEmpty()) return;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(raw);
+            List<Catalog.Song> restored = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONArray songArr = arr.optJSONArray(i);
+                if (songArr == null) continue;
+                Catalog.Song song = Catalog.Song.from(songArr);
+                if (song != null && !song.tracks().isEmpty()) restored.add(song);
+            }
+            int savedIndex = statePrefs.getInt("index", -1);
+            if (restored.isEmpty() || savedIndex < 0 || savedIndex >= restored.size()) return;
+            PlaybackOrder.Mode mode = PlaybackOrder.Mode.SEQUENTIAL;
+            try { mode = PlaybackOrder.Mode.valueOf(statePrefs.getString("mode", mode.name())); }
+            catch (IllegalArgumentException ignored) {}
+            queue = restored;
+            index = savedIndex;
+            order.reset(queue.size(), index, mode);
+            track = queue.get(index).first();
+            long savedDuration = statePrefs.getLong("duration", track.duration());
+            duration = savedDuration > 0 ? savedDuration : track.duration();
+            long savedPos = Math.max(0, statePrefs.getLong("position", 0));
+            position = duration > 0 ? Math.min(savedPos, duration) : savedPos;
+            pendingSeek = position;
+            state = PlaybackState.STATE_PAUSED;
+            playWhenReady = false;
+            publish();
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override public void onDestroy() {
+        saveSession(true);
         revision++;
         listener = null;
         main.removeCallbacksAndMessages(null);
@@ -748,6 +1066,20 @@ public final class PlaybackService extends Service {
         sources.shutdownNow();
         releasePlayer();
         if (castWake.isHeld()) castWake.release();
+        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        if (noisyRegistered) {
+            unregisterReceiver(noisyReceiver);
+            noisyRegistered = false;
+        }
+        if (connectivity != null && networkCallback != null) {
+            try { connectivity.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
+            networkCallback = null;
+        }
+        if (mediaSession != null) {
+            mediaSession.setActive(false);
+            mediaSession.release();
+            mediaSession = null;
+        }
         network.execute(() -> closeRemote(false));
         network.shutdown();
         super.onDestroy();

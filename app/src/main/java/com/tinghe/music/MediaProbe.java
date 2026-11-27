@@ -43,6 +43,10 @@ final class MediaProbe {
         if (expected > 0 && actual > 0 && Math.abs(actual - expected) > expected * 0.15) {
             throw new Catalog.Restricted();
         }
+        if (expected <= 0 && actual > 0 && ((actual >= 26_000 && actual <= 32_500)
+                || (actual >= 58_000 && actual <= 62_000))) {
+            throw new Catalog.Restricted();
+        }
     }
 
     static void checkStatus(int status) throws IOException {

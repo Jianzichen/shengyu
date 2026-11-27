@@ -72,13 +72,14 @@ public class PlayerPresentationTest {
             assertEquals(art.getWidth(), art.getHeight());
             View identity = (View) field(activity, "playerIdentity");
             assertNotNull(find(identity, "收藏歌曲"));
-            assertNotNull(find(identity, "添加到歌单"));
-            assertNull(find((View) field(activity, "header"), "添加到歌单"));
+            assertNotNull(find(identity, "添加到我的歌单"));
+            assertNull(find((View) field(activity, "header"), "添加到我的歌单"));
             assertNotNull(find((View) field(activity, "header"), "选择播放设备"));
+            assertNotNull(find((View) field(activity, "header"), "切换音源"));
 
-            SeekBar progress = (SeekBar) field(activity, "playerPosition");
-            assertEquals(296_000, progress.getMax());
-            assertEquals(82_300, progress.getProgress());
+            WaveformSeekView progress = (WaveformSeekView) field(activity, "playerWaveSeek");
+            assertNotNull(progress);
+            assertTrue(progress.isEnabled());
             View play = find(root, "暂停");
             assertNotNull(play);
             assertEquals(play.getWidth(), play.getHeight());
@@ -90,15 +91,14 @@ public class PlayerPresentationTest {
 
             if (checkArtworkSwitch) {
                 var backdrop = (PlayerBackdrop) root.getBackground();
-                ImageView artwork = (ImageView) field(activity, "playerArt");
-                assertEquals(1f, artwork.getAlpha(), 0f);
+                VinylVisualizerView vinyl = (VinylVisualizerView) field(activity, "playerVinyl");
+                assertNotNull(vinyl);
                 notifyActivity.invoke(activity, snapshot(song, PlaybackState.STATE_PAUSED, cover));
                 assertSame(backdrop, root.getBackground());
                 var next = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
                 next.eraseColor(Color.rgb(33, 95, 119));
                 notifyActivity.invoke(activity, snapshot(song, PlaybackState.STATE_PLAYING, next));
-                assertEquals(1f, artwork.getAlpha(), 0f);
-                assertSame(next, ((android.graphics.drawable.BitmapDrawable) artwork.getDrawable()).getBitmap());
+                assertSame(next, field(activity, "playerArtwork"));
             }
         } finally {
             controller.pause().stop().destroy();

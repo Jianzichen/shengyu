@@ -99,7 +99,7 @@ public class DiscoveryAudioSourceTest {
             View settings = find(screen, "设置");
             assertNotNull(settings);
             assertTrue(settings.performClick());
-            View sourceLabel = find(screen, "第三方音源");
+            View sourceLabel = find(screen, "洛雪自定义音源");
             assertNotNull(sourceLabel);
             View sourceRow = sourceLabel;
             while (!sourceRow.isClickable() && sourceRow.getParent() instanceof View parent) sourceRow = parent;
@@ -151,7 +151,8 @@ public class DiscoveryAudioSourceTest {
             controller.setup();
 
             View screen = activity.findViewById(android.R.id.content);
-            assertNotNull(find(screen, "刷新榜单"));
+            assertNull(find(screen, "刷新榜单"));
+            assertNotNull(find(screen, "下拉刷新"));
             assertNotNull(find(screen, "榜单歌曲 10"));
             assertNull(find(screen, "榜单歌曲 11"));
             assertNotNull(find(screen, "其他榜单 6"));
@@ -163,7 +164,7 @@ public class DiscoveryAudioSourceTest {
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             View cover = tile.getChildAt(0);
             assertEquals(125, cover.getMeasuredWidth());
-            assertEquals(125, cover.getMeasuredHeight());
+            assertEquals(Math.round(125 * 0.78f), cover.getMeasuredHeight());
 
             assertTrue(find(screen, "查看完整榜单").performClick());
             assertNotNull(find(screen, "榜单歌曲 15"));

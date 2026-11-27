@@ -137,6 +137,7 @@ final class AudioRelay implements AutoCloseable {
                     || type.contains("mpegurl") || type.contains("dash+xml"))) {
                 throw new UpstreamError("音源未返回可投放的音频文件");
             }
+            upstream.setReadTimeout(30_000);
             try (InputStream stream = upstream.getInputStream()) {
                 if (code == 206 && contentRange != null) {
                     headers(output, "206 Partial Content", track.type(), size, contentRange);

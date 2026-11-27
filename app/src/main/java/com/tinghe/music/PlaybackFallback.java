@@ -73,7 +73,7 @@ final class PlaybackFallback {
         boolean useCache = true;
         Route remembered;
         Hit confirmed;
-        boolean trySonosCompatibility;
+        int sonosCompatibilityStep;
 
         Session(Catalog.Track original, Catalog.Quality quality, List<LxSources.Source> installed,
                 String configuration) {
@@ -193,12 +193,14 @@ final class PlaybackFallback {
         }
         Route route = new Route(Tier.DIRECT, target, "");
         if (!session.rejected.containsKey(route)) return resolve(session, route, null, progress);
-        if (session.trySonosCompatibility) {
+        if (session.sonosCompatibilityStep > 0) {
             String rejected = session.rejected.get(route);
             Catalog.Quality[] policies = {Catalog.Quality.SONOS_STANDARD, Catalog.Quality.COMPATIBLE};
-            for (Catalog.Quality policy : policies) {
+            int start = session.sonosCompatibilityStep - 1;
+            for (int i = start; i < policies.length; i++) {
+                session.sonosCompatibilityStep = i + 2;
                 try {
-                    Catalog.Media candidate = access.direct(target, policy);
+                    Catalog.Media candidate = access.direct(target, policies[i]);
                     if (candidate != null && !candidate.address().equals(rejected)) return new Hit(route, candidate);
                 } catch (Catalog.Restricted noStream) {
                     // Try the next device-compatible format.
@@ -208,6 +210,7 @@ final class PlaybackFallback {
                     progress.incomplete = true;
                 }
             }
+            session.sonosCompatibilityStep = 0;
         }
         return null;
     }
@@ -391,8 +394,15 @@ final class PlaybackFallback {
     void failed(Session session, Hit hit) {
         session.incomplete = true;
         Route route = hit.route();
-        session.trySonosCompatibility = session.quality == Catalog.Quality.SONOS && route.tier() == Tier.DIRECT
-                && hit.media().lossless() && !session.rejected.containsKey(route);
+        if (session.quality == Catalog.Quality.SONOS && route.tier() == Tier.DIRECT) {
+            if (!session.rejected.containsKey(route) && hit.media().lossless()) {
+                session.sonosCompatibilityStep = 1;
+            } else if (session.sonosCompatibilityStep > 2) {
+                session.sonosCompatibilityStep = 0;
+            }
+        } else {
+            session.sonosCompatibilityStep = 0;
+        }
         session.rejected.put(route, hit.media().address());
         if (route.source().isEmpty()) return;
         String key = positiveKey(session);
