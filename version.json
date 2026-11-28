@@ -1,7 +1,7 @@
 {
-  "versionCode": 40,
-  "versionName": "0.9.0",
-  "notes": "1. 支持应用内直接下载更新包并显示实时进度，下载完成后自动拉起系统安装（无需跳转浏览器）\n2. 修复手动关闭应用后锁屏与通知栏残留媒体卡片的问题\n3. 优化 Sonos 投放与分机型后台播放指南",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.0-release.apk",
+  "versionCode": 41,
+  "versionName": "0.9.1",
+  "notes": "1. 全屏播放器新增多平台同步歌词功能（支持网易云、酷我、QQ、酷狗及自动跨平台补齐）\n2. 点击歌曲黑胶封面平滑切换为歌词模式，轻点歌词页切回封面，支持手势滑动查看与进度条实时联动",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.1-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu"
 }

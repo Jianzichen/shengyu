@@ -6,11 +6,11 @@
 
 原生安卓无损聚合音乐播放器 — 免登录全网听歌、智能整曲换源与 Sonos／DLNA 局域网投放
 
-[![Version](https://img.shields.io/badge/Version-0.9.0-D95338?style=flat-square)](releases/shengyu-0.9.0-release.apk)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.0-release.apk)
+[![Version](https://img.shields.io/badge/Version-0.9.1-D95338?style=flat-square)](releases/shengyu-0.9.1-release.apk)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.1-release.apk)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[下载最新正式版 APK (v0.9.0)](releases/shengyu-0.9.0-release.apk)
+[下载最新正式版 APK (v0.9.1)](releases/shengyu-0.9.1-release.apk)
 
 </div>
 
@@ -42,7 +42,7 @@
    - 全局顶栏常驻输出胶囊，一键连接已保存的客厅 Sonos 音响，或扫描同一 Wi-Fi 下的设备（支持手动输入局域网 IPv4，默认端口 `1400`）。
    - 支持手机物理音量键远程调节音响音量（非全屏播放器页面自动弹出右侧 2 秒竖向音量浮层）；Sonos 优先筛选 `≤48 kHz` 立体声/单声道 FLAC，并具备三档兼容降级策略。
 4. **声波黑胶播放器 & 四套古风诗意主题**
-   - 全屏播放器配备旋转圆形黑胶唱盘、64 频段环绕声波动效与可拖动波形进度条；底部无边框迷你播放条的播放进度沿外轮廓逆时针环绕一圈走动。
+   - 全屏播放器配备旋转圆形黑胶唱盘、64 频段环绕声波动效、可拖动波形进度条与多平台同步滚动歌词（点击封面切歌词、轻点歌词回封面）；底部无边框迷你播放条的播放进度沿外轮廓逆时针环绕一圈走动。
    - 外观支持 **跟随系统 / 白天 / 黑夜** 显示模式，并提供 **朱砂（落墨点朱）、松烟（松烟入画）、青砚（石砚清欢）、夭桃（灼灼夭桃）** 四套东方诗意主题。
 5. **收藏、歌单与稳定续播**
    - 支持收藏歌曲、自建跨平台歌单（空歌单自动生成渐变艺术封面）、收藏第三方平台歌单，以及左滑快捷移除／取消收藏。
@@ -54,7 +54,7 @@
 
 直接下载正式签名安装包（包名 `com.shengyu.music`，兼容 Android 8.0 及以上设备）：
 
-- **[shengyu-0.9.0-release.apk](releases/shengyu-0.9.0-release.apk)**（`v0.9.0` · `versionCode 40`）
+- **[shengyu-0.9.1-release.apk](releases/shengyu-0.9.1-release.apk)**（`v0.9.1` · `versionCode 41`）
 
 ---
 

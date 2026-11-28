@@ -6,11 +6,11 @@
 
 A native Android music player crafted for login-free multi-platform listening, instant source fallback, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-0.9.0-D95338?style=flat-square)](releases/shengyu-0.9.0-release.apk)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.0-release.apk)
+[![Version](https://img.shields.io/badge/Version-0.9.1-D95338?style=flat-square)](releases/shengyu-0.9.1-release.apk)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.1-release.apk)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v0.9.0)](releases/shengyu-0.9.0-release.apk)
+[Download Latest Release APK (v0.9.1)](releases/shengyu-0.9.1-release.apk)
 
 </div>
 
@@ -42,7 +42,7 @@ A native Android music player crafted for login-free multi-platform listening, i
    - Persistent top output pill for one-tap switching to saved Sonos speakers, SSDP LAN discovery, or manual IPv4 entry (default port `1400`).
    - Supports hardware volume keys for remote speaker control (with a 2-second vertical HUD outside the fullscreen player) and 3-tier Sonos quality negotiation (`≤48 kHz` FLAC → 16-bit FLAC → compatible lossy).
 4. **Vinyl Resonance Player & Four Poetic Themes**
-   - Fullscreen player features a rotating circular vinyl disc, 64-bar radial audio-reactive visualizer, and interactive waveform seek bar; the borderless floating mini player traces progress counter-clockwise around its perimeter.
+   - Fullscreen player features a rotating circular vinyl disc, 64-bar radial audio-reactive visualizer, interactive waveform seek bar, and multi-platform synced scrolling lyrics (tap cover for lyrics, tap lyrics to return); the borderless floating mini player traces progress counter-clockwise around its perimeter.
    - Supports **System / Light / Dark** display modes with four poetic themes: **Cinnabar (朱砂)**, **Pine Ink (松烟)**, **Slate Inkstone (青砚)**, and **Peach Blossom (夭桃)**.
 5. **Library, Resilience & Session Resume**
    - Supports favorite tracks, custom cross-platform playlists (with generative art covers for empty lists), third-party playlist bookmarking, and smooth swipe-to-remove gestures.
@@ -54,7 +54,7 @@ A native Android music player crafted for login-free multi-platform listening, i
 
 Install directly on Android 8.0+ devices (`com.shengyu.music`):
 
-- **[shengyu-0.9.0-release.apk](releases/shengyu-0.9.0-release.apk)** (`v0.9.0` · `versionCode 40`)
+- **[shengyu-0.9.1-release.apk](releases/shengyu-0.9.1-release.apk)** (`v0.9.1` · `versionCode 41`)
 
 ---
 

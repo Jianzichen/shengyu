@@ -253,6 +253,11 @@ public final class MainActivity extends Activity {
     private SeekBar playerPosition;
     private WaveformSeekView playerWaveSeek;
     private VinylVisualizerView playerVinyl;
+    private View playerCoverStage;
+    private LyricsView playerLyricsView;
+    private boolean playerLyricsMode;
+    private String lyricsTrackKey = "";
+    private Future<?> lyricsTask;
     private LinearLayout playerSourceRibbon;
     private TextView playerSourceText;
     private LinearLayout playerOutputPill;
@@ -674,7 +679,7 @@ public final class MainActivity extends Activity {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 if (page == Page.PLAYER && content == overlayBody && playerCover != null
                         && MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
-                    var bounds = (LinearLayout.LayoutParams) playerCover.getLayoutParams();
+                    var bounds = (android.view.ViewGroup.MarginLayoutParams) playerCover.getLayoutParams();
                     int width = MeasureSpec.getSize(widthSpec) - content.getPaddingLeft() - content.getPaddingRight();
                     int height = MeasureSpec.getSize(heightSpec) - content.getPaddingTop()
                             - content.getPaddingBottom() - bounds.topMargin;
@@ -3558,6 +3563,9 @@ public final class MainActivity extends Activity {
         playerFooter.removeAllViews();
         playerTitle = null;
         playerCover = null;
+        playerCoverStage = null;
+        playerLyricsView = null;
+        lyricsTrackKey = "";
         playerIdentity = null;
         playerVinyl = null;
         playerWaveSeek = null;
@@ -3588,6 +3596,7 @@ public final class MainActivity extends Activity {
         playerVinyl = new VinylVisualizerView(this);
         playerVinyl.setPalette(accent, surface, paper);
         vinylHolder.addView(playerVinyl, new FrameLayout.LayoutParams(-1, -1));
+        vinylHolder.setOnClickListener(v -> setPlayerLyricsMode(true, true));
         vinylHolder.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 positionPlayerBackdrop());
         playerCover = vinylHolder;
@@ -3596,6 +3605,10 @@ public final class MainActivity extends Activity {
         playerArtwork = null;
         LinearLayout.LayoutParams artBounds = sized(vinylSize, vinylSize);
         artBounds.gravity = Gravity.CENTER_HORIZONTAL;
+
+        playerLyricsView = new LyricsView(this);
+        playerLyricsView.setPalette(ink, muted, accent);
+        playerLyricsView.setOnTapListener(() -> setPlayerLyricsMode(false, true));
 
         // Source & Quality Status Ribbon right below the vinyl disc
         playerSourceRibbon = row();
@@ -3666,8 +3679,13 @@ public final class MainActivity extends Activity {
 
         if (shortScreen) {
             LinearLayout hero = row();
+            FrameLayout mediaStage = new FrameLayout(this);
+            playerCoverStage = vinylHolder;
+            mediaStage.addView(vinylHolder, new FrameLayout.LayoutParams(-1, -1));
+            mediaStage.addView(playerLyricsView, new FrameLayout.LayoutParams(-1, -1));
             artBounds.gravity = Gravity.CENTER_VERTICAL;
-            hero.addView(vinylHolder, artBounds);
+            hero.addView(mediaStage, artBounds);
+            playerCover = mediaStage;
             LinearLayout rightCol = column();
             LinearLayout.LayoutParams rightBounds = weight();
             rightBounds.leftMargin = dp(20);
@@ -3677,16 +3695,24 @@ public final class MainActivity extends Activity {
             hero.addView(rightCol, rightBounds);
             body.addView(hero, matchWrap());
         } else {
-            body.addView(vinylHolder, artBounds);
-            gap(body, 6);
+            FrameLayout mediaStage = new FrameLayout(this);
+            LinearLayout coverGroup = column();
+            coverGroup.setGravity(Gravity.CENTER_HORIZONTAL);
+            coverGroup.addView(vinylHolder, artBounds);
+            gap(coverGroup, 6);
             LinearLayout.LayoutParams ribParams = sized(-2, -2);
             ribParams.gravity = Gravity.CENTER_HORIZONTAL;
-            body.addView(playerSourceRibbon, ribParams);
+            coverGroup.addView(playerSourceRibbon, ribParams);
+            playerCoverStage = coverGroup;
+            mediaStage.addView(coverGroup, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+            mediaStage.addView(playerLyricsView, new FrameLayout.LayoutParams(-1, dp(vinylSize + 40), Gravity.CENTER));
+            body.addView(mediaStage, matchWrap());
             gap(body, 14);
             body.addView(identity, matchWrap());
             gap(body, 10);
             body.addView(playerSonosInline, matchWrap());
         }
+        setPlayerLyricsMode(playerLyricsMode, false);
 
         // Interactive Waveform Seek Bar
         playerWaveSeek = new WaveformSeekView(this);
@@ -3697,9 +3723,11 @@ public final class MainActivity extends Activity {
             @Override public void onSeeking(long positionMs) {
                 dragging = true;
                 playerElapsed.setText(formatTime(positionMs));
+                if (playerLyricsView != null) playerLyricsView.setPosition(positionMs);
             }
             @Override public void onSeekCommitted(long positionMs) {
                 dragging = false;
+                if (playerLyricsView != null) playerLyricsView.setPosition(positionMs);
                 if (playback != null) playback.seek(positionMs);
             }
         });
@@ -3812,6 +3840,58 @@ public final class MainActivity extends Activity {
         playerBackdrop.setCoverPosition(cover[0] - origin[0] + size / 2, cover[1] - origin[1] + size / 2, size);
     }
 
+    private void setPlayerLyricsMode(boolean lyricsMode, boolean animate) {
+        playerLyricsMode = lyricsMode;
+        if (playerCoverStage == null || playerLyricsView == null) return;
+        if (!animate) {
+            playerCoverStage.animate().cancel();
+            playerLyricsView.animate().cancel();
+            playerCoverStage.setAlpha(lyricsMode ? 0f : 1f);
+            playerCoverStage.setVisibility(lyricsMode ? View.INVISIBLE : View.VISIBLE);
+            playerLyricsView.setAlpha(lyricsMode ? 1f : 0f);
+            playerLyricsView.setVisibility(lyricsMode ? View.VISIBLE : View.GONE);
+            if (lyricsMode && now != null && now.track() != null) ensureLyricsLoaded(now.track());
+            return;
+        }
+        View show = lyricsMode ? playerLyricsView : playerCoverStage;
+        View hide = lyricsMode ? playerCoverStage : playerLyricsView;
+        hide.animate().cancel();
+        show.animate().cancel();
+        hide.animate().alpha(0f).setDuration(170).withEndAction(() ->
+                hide.setVisibility(lyricsMode ? View.INVISIBLE : View.GONE)).start();
+        show.setAlpha(0f);
+        show.setVisibility(View.VISIBLE);
+        show.animate().alpha(1f).setDuration(200).start();
+        if (lyricsMode && now != null && now.track() != null) {
+            ensureLyricsLoaded(now.track());
+            playerLyricsView.setPosition(now.position());
+        }
+    }
+
+    private void ensureLyricsLoaded(Catalog.Track track) {
+        if (track == null || playerLyricsView == null) return;
+        String key = Lyrics.cacheKey(track);
+        Lyrics.Document cached = Lyrics.cached(key);
+        if (cached != null) {
+            if (!key.equals(lyricsTrackKey)) {
+                lyricsTrackKey = key;
+                playerLyricsView.setDocument(cached, now == null ? 0L : now.position());
+            }
+            return;
+        }
+        if (key.equals(lyricsTrackKey) && lyricsTask != null && !lyricsTask.isDone()) return;
+        lyricsTrackKey = key;
+        if (lyricsTask != null) lyricsTask.cancel(true);
+        playerLyricsView.setLoading(true);
+        lyricsTask = tasks.submit(() -> {
+            Lyrics.Document doc = Lyrics.fetch(track);
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing() || !key.equals(lyricsTrackKey) || playerLyricsView == null) return;
+                playerLyricsView.setDocument(doc, now == null ? 0L : now.position());
+            });
+        });
+    }
+
     private void updatePlayer() {
         if (playerTitle == null || now == null) return;
         Catalog.Track track = now.track();
@@ -3829,6 +3909,11 @@ public final class MainActivity extends Activity {
             playerVinyl.setArtwork(playerArtwork, track.title());
             playerVinyl.setPalette(casting ? sonosColor : accent, surface, paper);
             playerVinyl.setPlaying(now.state() == PlaybackState.STATE_PLAYING);
+        }
+        if (playerLyricsView != null) {
+            playerLyricsView.setPalette(ink, muted, casting ? sonosColor : accent);
+            ensureLyricsLoaded(track);
+            if (!dragging) playerLyricsView.setPosition(now.position());
         }
         setTextIfChanged(playerTitle, track.title());
         setTextIfChanged(playerArtist, track.artist().isEmpty() ? "未知艺人" : track.artist());
