@@ -1,7 +1,7 @@
 {
-  "versionCode": 38,
-  "versionName": "0.8.8",
-  "notes": "1. 新增 Sonos 投放分片断点续传中继、静音音轨防冻结与中途断流自动续播\n2. 新增应用内新版本自动检测与更新提醒\n3. 设置页新增按手机品牌自适应的「后台播放指南」引导卡片\n4. 切换全新包名 com.shengyu.music 与正式发布签名",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.8.8-release.apk",
+  "versionCode": 39,
+  "versionName": "0.8.9",
+  "notes": "1. 修复手动关闭应用/划掉进程后锁屏与通知栏仍残留媒体卡片的问题\n2. 新增分机型自适应「后台播放指南」卡片与应用内新版本更新提醒\n3. 优化 Sonos 投放与锁屏分片断点续传稳定性",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.8.9-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu"
 }

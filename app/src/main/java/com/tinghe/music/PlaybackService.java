@@ -258,7 +258,33 @@ public final class PlaybackService extends Service {
             }
         }
         if (track != null || foreground) promote();
-        return START_STICKY;
+        return START_NOT_STICKY;
+    }
+
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        playWhenReady = false;
+        resumeOnFocusGain = false;
+        resumeOnNetworkRestore = false;
+        saveSession(true);
+        if (statePrefs != null) {
+            statePrefs.edit().putBoolean("wasPlaying", false).apply();
+        }
+        releasePlayer(false);
+        stopCastKeepalive();
+        if (castWake.isHeld()) castWake.release();
+        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        if (foreground) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            foreground = false;
+        }
+        if (notifications != null) {
+            notifications.cancel(NOTIFICATION);
+        }
+        if (mediaSession != null) {
+            mediaSession.setActive(false);
+        }
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
     }
 
     void observe(Consumer<Snapshot> callback) {
@@ -1317,6 +1343,13 @@ public final class PlaybackService extends Service {
             mediaSession.setActive(false);
             mediaSession.release();
             mediaSession = null;
+        }
+        if (foreground) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            foreground = false;
+        }
+        if (notifications != null) {
+            notifications.cancel(NOTIFICATION);
         }
         network.execute(() -> closeRemote(false));
         network.shutdown();
