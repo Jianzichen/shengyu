@@ -22,8 +22,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Multi-platform login-free lyric fetcher and LRC parser (NetEase, Kuwo, QQ, Kugou)
- * with cross-platform NetEase fallback and in-memory LRU caching.
+ * Multi-platform login-free lyric fetcher and LRC parser (NetEase, QQ, Kugou, Kuwo)
+ * with duration-aware Kugou official lyric fallback and strict NetEase fallback.
  */
 final class Lyrics {
     record Line(long timeMs, String text, String translation) {}
@@ -39,6 +39,8 @@ final class Lyrics {
     private static final int MAX_CACHE = 40;
     private static final int CONNECT_TIMEOUT_MS = 2_500;
     private static final int READ_TIMEOUT_MS = 3_500;
+    private static final String DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     private static final Pattern TIME_TAG = Pattern.compile("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?]");
     private static final Pattern OFFSET_TAG = Pattern.compile("\\[offset:([+-]?\\d+)]", Pattern.CASE_INSENSITIVE);
     private static final Pattern META_TAG = Pattern.compile("^\\[(?:ti|ar|al|by|re|ve|id|hash|sign|qq|total|offset):.*]$", Pattern.CASE_INSENSITIVE);
@@ -59,17 +61,27 @@ final class Lyrics {
     }
 
     static Document fetch(Catalog.Track track) {
+        return fetch(track, track == null ? 0L : track.duration());
+    }
+
+    static Document fetch(Catalog.Track track, long actualDurationMs) {
         if (track == null) return Document.EMPTY;
+        long durationMs = actualDurationMs > 0 ? actualDurationMs : track.duration();
         String key = cacheKey(track);
         Document hit = cached(key);
-        if (hit != null) return hit;
+        if (hit != null && !hit.isEmpty()) return hit;
 
-        Document result = fetchByTrackRef(track);
+        Document result = fetchByTrackRef(track, durationMs);
         if (result.isEmpty()) {
-            result = fetchByNetEaseSearch(track);
+            result = fetchByKugouSearch(track, durationMs, "");
         }
-        synchronized (CACHE) {
-            CACHE.put(key, result);
+        if (result.isEmpty()) {
+            result = fetchByNetEaseSearch(track, durationMs);
+        }
+        if (!result.isEmpty()) {
+            synchronized (CACHE) {
+                CACHE.put(key, result);
+            }
         }
         return result;
     }
@@ -98,7 +110,7 @@ final class Lyrics {
         return ans;
     }
 
-    private static Document fetchByTrackRef(Catalog.Track track) {
+    private static Document fetchByTrackRef(Catalog.Track track, long durationMs) {
         String ref = track.audio();
         if (ref == null) return Document.EMPTY;
         if (ref.startsWith("restricted:")) ref = ref.substring("restricted:".length());
@@ -111,7 +123,10 @@ final class Lyrics {
                 case "netease" -> fetchNetEase(id);
                 case "kuwo" -> fetchKuwo(id);
                 case "qq" -> fetchQq(id);
-                case "kugou" -> fetchKugou(id, track);
+                case "kugou" -> {
+                    String hash = id.contains("|") ? id.substring(0, id.indexOf('|')) : id;
+                    yield fetchByKugouSearch(track, durationMs, hash);
+                }
                 default -> Document.EMPTY;
             };
         } catch (Exception ignored) {
@@ -121,7 +136,7 @@ final class Lyrics {
 
     private static Document fetchNetEase(String id) throws Exception {
         String url = "https://music.163.com/api/song/lyric?id=" + encode(id) + "&lv=1&kv=1&tv=-1";
-        JSONObject root = new JSONObject(httpGet(url, "https://music.163.com/"));
+        JSONObject root = new JSONObject(httpGet(url, "https://music.163.com/", "os=pc; appver=2.9.7"));
         JSONObject lrc = root.optJSONObject("lrc");
         JSONObject tlrc = root.optJSONObject("tlyric");
         String mainText = lrc == null ? "" : lrc.optString("lyric", "");
@@ -131,7 +146,7 @@ final class Lyrics {
 
     private static Document fetchKuwo(String id) throws Exception {
         String url = "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=" + encode(id);
-        JSONObject root = new JSONObject(httpGet(url, "https://www.kuwo.cn/"));
+        JSONObject root = new JSONObject(httpGet(url, "https://www.kuwo.cn/", ""));
         JSONObject data = root.optJSONObject("data");
         if (data == null) return Document.EMPTY;
         return parseKuwoLrcList(data.optJSONArray("lrclist"));
@@ -139,53 +154,95 @@ final class Lyrics {
 
     private static Document fetchQq(String mid) throws Exception {
         String url = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=" + encode(mid)
-                + "&format=json&nobase64=1";
-        JSONObject root = new JSONObject(httpGet(url, "https://y.qq.com/"));
-        String mainText = unescapeHtml(root.optString("lyric", ""));
-        String transText = unescapeHtml(root.optString("trans", ""));
+                + "&format=json&nobase64=1&g_tk=5381";
+        String raw = httpGet(url, "https://y.qq.com/", "").trim();
+        if (raw.startsWith("MusicJsonCallback(") && raw.endsWith(")")) {
+            raw = raw.substring("MusicJsonCallback(".length(), raw.length() - 1);
+        }
+        JSONObject root = new JSONObject(raw);
+        String mainText = unescapeHtml(maybeDecodeBase64(root.optString("lyric", "")));
+        String transText = unescapeHtml(maybeDecodeBase64(root.optString("trans", "")));
         return parseLrc(mainText, transText);
     }
 
-    private static Document fetchKugou(String rawId, Catalog.Track track) throws Exception {
-        String hash = rawId.contains("|") ? rawId.substring(0, rawId.indexOf('|')) : rawId;
-        String keyword = (track.artist().isEmpty() ? "" : track.artist() + " - ") + track.title();
-        String searchUrl = "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword="
-                + encode(keyword) + "&duration=" + Math.max(0, track.duration()) + "&hash=" + encode(hash);
-        JSONObject search = new JSONObject(httpGet(searchUrl, "https://www.kugou.com/"));
-        JSONArray candidates = search.optJSONArray("candidates");
-        if (candidates == null || candidates.length() == 0) return Document.EMPTY;
-        JSONObject best = candidates.optJSONObject(0);
-        if (best == null) return Document.EMPTY;
-        String id = best.optString("id", "");
-        String accesskey = best.optString("accesskey", "");
-        if (id.isEmpty() || accesskey.isEmpty()) return Document.EMPTY;
-        String dlUrl = "https://lyrics.kugou.com/download?ver=1&client=pc&id=" + encode(id)
-                + "&accesskey=" + encode(accesskey) + "&fmt=lrc&charset=utf8";
-        JSONObject dl = new JSONObject(httpGet(dlUrl, "https://www.kugou.com/"));
-        String encoded = dl.optString("content", "");
-        if (encoded.isEmpty()) return Document.EMPTY;
-        String decoded = new String(Base64.decode(encoded, Base64.DEFAULT), StandardCharsets.UTF_8);
-        return parseLrc(decoded, "");
+    private static String maybeDecodeBase64(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        if (raw.contains("[") && raw.contains("]")) return raw;
+        try {
+            byte[] decoded = Base64.decode(raw, Base64.DEFAULT);
+            String text = new String(decoded, StandardCharsets.UTF_8);
+            return text.contains("[") ? text : raw;
+        } catch (IllegalArgumentException ignored) {
+            return raw;
+        }
     }
 
-    private static Document fetchByNetEaseSearch(Catalog.Track track) {
+    private static Document fetchByKugouSearch(Catalog.Track track, long durationMs, String hash) {
+        if (track.title().isEmpty()) return Document.EMPTY;
+        try {
+            String keyword = (track.artist().isEmpty() ? "" : track.artist() + " - ") + track.title();
+            StringBuilder url = new StringBuilder("https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=")
+                    .append(encode(keyword));
+            if (durationMs > 0) url.append("&duration=").append(durationMs);
+            if (hash != null && !hash.isEmpty()) url.append("&hash=").append(encode(hash));
+            JSONObject search = new JSONObject(httpGet(url.toString(), "https://www.kugou.com/", ""));
+            JSONArray candidates = search.optJSONArray("candidates");
+            if (candidates == null || candidates.length() == 0) return Document.EMPTY;
+            JSONObject best = pickBestKugouCandidate(candidates, durationMs);
+            if (best == null) return Document.EMPTY;
+            String id = best.optString("id", "");
+            String accesskey = best.optString("accesskey", "");
+            if (id.isEmpty() || accesskey.isEmpty()) return Document.EMPTY;
+            String dlUrl = "https://lyrics.kugou.com/download?ver=1&client=pc&id=" + encode(id)
+                    + "&accesskey=" + encode(accesskey) + "&fmt=lrc&charset=utf8";
+            JSONObject dl = new JSONObject(httpGet(dlUrl, "https://www.kugou.com/", ""));
+            String encoded = dl.optString("content", "");
+            if (encoded.isEmpty()) return Document.EMPTY;
+            String decoded = new String(Base64.decode(encoded, Base64.DEFAULT), StandardCharsets.UTF_8);
+            return parseLrc(decoded, "");
+        } catch (Exception ignored) {
+            return Document.EMPTY;
+        }
+    }
+
+    static JSONObject pickBestKugouCandidate(JSONArray candidates, long targetDurationMs) {
+        JSONObject best = null;
+        long bestDiff = Long.MAX_VALUE;
+        for (int i = 0; i < candidates.length(); i++) {
+            JSONObject c = candidates.optJSONObject(i);
+            if (c == null) continue;
+            if (c.optString("id", "").isEmpty() || c.optString("accesskey", "").isEmpty()) continue;
+            if (targetDurationMs <= 0) return c;
+            long candDur = c.optLong("duration", 0L);
+            long diff = candDur > 0 ? Math.abs(candDur - targetDurationMs) : 15_000L;
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    private static Document fetchByNetEaseSearch(Catalog.Track track, long durationMs) {
         if (track.title().isEmpty()) return Document.EMPTY;
         try {
             String query = track.artist().isEmpty() ? track.title() : track.title() + " " + track.artist();
             Catalog.Page<Catalog.Track> results = ChineseSources.search(ChineseSources.NETEASE, query, 1);
             if (results == null || results.items().isEmpty()) return Document.EMPTY;
+            Catalog.Track bestMatch = null;
+            long bestDiff = Long.MAX_VALUE;
             for (Catalog.Track candidate : results.items()) {
-                if (Catalog.sameRecording(track, candidate)) {
-                    String ref = candidate.audio();
-                    if (ref.startsWith("restricted:")) ref = ref.substring("restricted:".length());
-                    if (ref.startsWith("netease:")) {
-                        Document doc = fetchNetEase(ref.substring("netease:".length()));
-                        if (!doc.isEmpty()) return doc;
-                    }
+                if (!Catalog.sameRecording(track, candidate)) continue;
+                long diff = (durationMs > 0 && candidate.duration() > 0)
+                        ? Math.abs(candidate.duration() - durationMs) : 0L;
+                if (durationMs > 0 && candidate.duration() > 0 && diff > 10_000L) continue;
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    bestMatch = candidate;
                 }
             }
-            Catalog.Track first = results.items().get(0);
-            String ref = first.audio();
+            if (bestMatch == null) return Document.EMPTY;
+            String ref = bestMatch.audio();
             if (ref.startsWith("restricted:")) ref = ref.substring("restricted:".length());
             if (ref.startsWith("netease:")) {
                 return fetchNetEase(ref.substring("netease:".length()));
@@ -263,7 +320,7 @@ final class Lyrics {
                     else if (frac.length() == 2) ms = Long.parseLong(frac) * 10L;
                     else ms = Long.parseLong(frac.substring(0, 3));
                 }
-                times.add(Math.max(0L, min * 60_000L + sec * 1_000L + ms + offsetMs));
+                times.add(Math.max(0L, min * 60_000L + sec * 1_000L + ms - offsetMs));
                 lastEnd = m.end();
             }
             if (times.isEmpty()) continue;
@@ -308,13 +365,14 @@ final class Lyrics {
         }
     }
 
-    private static String httpGet(String url, String referer) throws IOException {
+    private static String httpGet(String url, String referer, String cookie) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         try {
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setRequestProperty("User-Agent", Catalog.AUDIO_USER_AGENT);
+            conn.setRequestProperty("User-Agent", DESKTOP_UA);
             if (referer != null && !referer.isEmpty()) conn.setRequestProperty("Referer", referer);
+            if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
             int code = conn.getResponseCode();
             if (code != 200) throw new IOException("HTTP " + code);
             try (InputStream in = conn.getInputStream()) {

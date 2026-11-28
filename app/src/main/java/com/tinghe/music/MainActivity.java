@@ -3598,21 +3598,31 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private Catalog.Track lyricsTargetTrack(Catalog.Track fallbackTrack) {
+        if (playback != null) {
+            Catalog.Track active = playback.activeAudioTrack();
+            if (active != null && !active.title().isEmpty()) return active;
+        }
+        return fallbackTrack;
+    }
+
     private void prefetchLyrics(Catalog.Track track) {
-        String key = Lyrics.cacheKey(track);
+        Catalog.Track target = lyricsTargetTrack(track);
+        long actualDuration = now != null && now.duration() > 0 ? now.duration() : target.duration();
+        String key = Lyrics.cacheKey(target);
         if (Lyrics.cached(key) != null || key.equals(prefetchedLyricsKey)) return;
         prefetchedLyricsKey = key;
         lyricsPool.execute(() -> {
             Lyrics.Document fetched;
             try {
-                fetched = Lyrics.fetch(track);
+                fetched = Lyrics.fetch(target, actualDuration);
             } catch (Throwable ignored) {
                 fetched = Lyrics.Document.EMPTY;
             }
             Lyrics.Document doc = fetched;
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing() || playerLyricsView == null) return;
-                if (now != null && now.track() != null && key.equals(Lyrics.cacheKey(now.track()))) {
+                if (now != null && now.track() != null && key.equals(Lyrics.cacheKey(lyricsTargetTrack(now.track())))) {
                     lyricsTrackKey = key;
                     playerLyricsView.setDocument(doc, now.position());
                 }
@@ -3962,7 +3972,9 @@ public final class MainActivity extends Activity {
 
     private void ensureLyricsLoaded(Catalog.Track track) {
         if (track == null || playerLyricsView == null) return;
-        String key = Lyrics.cacheKey(track);
+        Catalog.Track target = lyricsTargetTrack(track);
+        long actualDuration = now != null && now.duration() > 0 ? now.duration() : target.duration();
+        String key = Lyrics.cacheKey(target);
         Lyrics.Document cached = Lyrics.cached(key);
         if (cached != null) {
             if (!key.equals(lyricsTrackKey)) {
@@ -3978,7 +3990,7 @@ public final class MainActivity extends Activity {
         lyricsTask = lyricsPool.submit(() -> {
             Lyrics.Document fetched;
             try {
-                fetched = Lyrics.fetch(track);
+                fetched = Lyrics.fetch(target, actualDuration);
             } catch (Throwable ignored) {
                 fetched = Lyrics.Document.EMPTY;
             }

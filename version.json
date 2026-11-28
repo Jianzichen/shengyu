@@ -1,7 +1,7 @@
 {
-  "versionCode": 43,
-  "versionName": "0.9.3",
-  "notes": "1. 紧急修复 Android 12 / 鸿蒙 4.2 设备上歌词 URL 编码兼容性导致的启动闪退与歌词一直加载中的问题\n2. 完整保留歌词上方标题布局、Sonos 占用提示与洛雪音源计数即时刷新",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.3-release.apk",
+  "versionCode": 44,
+  "versionName": "0.9.4",
+  "notes": "1. 升级歌词匹配引擎：自动按实际播放的音源与真实时长匹配歌词，新增酷狗官方时长对齐歌词兜底、修复 QQ 歌词 Base64/JSONP 解码并移除误抓错歌逻辑，大幅提升歌词命中率与对轴准确度\n2. 不再缓存空歌词，网络恢复后可自动重新拉取",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.4-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu"
 }
