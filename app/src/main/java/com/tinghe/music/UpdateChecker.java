@@ -5,11 +5,15 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Lightweight GitHub update checker (zero third-party dependencies).
@@ -131,6 +135,73 @@ final class UpdateChecker {
         } catch (NumberFormatException ignored) {
             return 0;
         }
+    }
+
+    interface ProgressListener {
+        void onProgress(long downloaded, long total);
+    }
+
+    static File downloadApk(String url, File destination, AtomicBoolean cancelled, ProgressListener listener)
+            throws IOException {
+        File parent = destination.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("无法创建更新缓存目录");
+        }
+        File temp = new File(destination.getParentFile(), destination.getName() + ".part");
+        String current = url;
+        for (int redirect = 0; redirect < 8; redirect++) {
+            if (cancelled != null && cancelled.get()) throw new IOException("已取消下载");
+            HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+            try {
+                conn.setConnectTimeout(10_000);
+                conn.setReadTimeout(20_000);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", "Shengyu-Android");
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) throw new IOException("重定向地址无效");
+                    current = URI.create(current).resolve(loc).toString();
+                    continue;
+                }
+                if (code != 200) throw new IOException("下载失败 (HTTP " + code + ")");
+                long total = conn.getContentLengthLong();
+                long downloaded = 0L;
+                boolean checkedMagic = false;
+                try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(temp)) {
+                    byte[] buf = new byte[16_384];
+                    int n;
+                    while ((n = in.read(buf)) >= 0) {
+                        if (cancelled != null && cancelled.get()) {
+                            throw new IOException("已取消下载");
+                        }
+                        if (!checkedMagic && n >= 2) {
+                            checkedMagic = true;
+                            if (buf[0] != 'P' || buf[1] != 'K') {
+                                throw new IOException("下载的文件不是有效的 APK 安装包");
+                            }
+                        }
+                        out.write(buf, 0, n);
+                        downloaded += n;
+                        if (listener != null) listener.onProgress(downloaded, total);
+                    }
+                }
+                if (downloaded < 4096) throw new IOException("安装包不完整");
+                if (destination.exists() && !destination.delete()) {
+                    throw new IOException("无法覆盖旧缓存包");
+                }
+                if (!temp.renameTo(destination)) {
+                    throw new IOException("无法保存安装包");
+                }
+                return destination;
+            } catch (IOException e) {
+                if (temp.exists()) temp.delete();
+                throw e;
+            } finally {
+                conn.disconnect();
+            }
+        }
+        throw new IOException("下载重定向次数过多");
     }
 
     private static String fetchText(String url) throws IOException {
