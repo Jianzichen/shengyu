@@ -301,7 +301,11 @@ final class Lyrics {
     }
 
     private static String encode(String value) {
-        return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
+        try {
+            return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8.name());
+        } catch (java.io.UnsupportedEncodingException impossible) {
+            return "";
+        }
     }
 
     private static String httpGet(String url, String referer) throws IOException {

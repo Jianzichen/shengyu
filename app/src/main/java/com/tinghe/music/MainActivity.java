@@ -3603,7 +3603,13 @@ public final class MainActivity extends Activity {
         if (Lyrics.cached(key) != null || key.equals(prefetchedLyricsKey)) return;
         prefetchedLyricsKey = key;
         lyricsPool.execute(() -> {
-            Lyrics.Document doc = Lyrics.fetch(track);
+            Lyrics.Document fetched;
+            try {
+                fetched = Lyrics.fetch(track);
+            } catch (Throwable ignored) {
+                fetched = Lyrics.Document.EMPTY;
+            }
+            Lyrics.Document doc = fetched;
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing() || playerLyricsView == null) return;
                 if (now != null && now.track() != null && key.equals(Lyrics.cacheKey(now.track()))) {
@@ -3970,7 +3976,13 @@ public final class MainActivity extends Activity {
         if (lyricsTask != null) lyricsTask.cancel(true);
         playerLyricsView.setLoading(true);
         lyricsTask = lyricsPool.submit(() -> {
-            Lyrics.Document doc = Lyrics.fetch(track);
+            Lyrics.Document fetched;
+            try {
+                fetched = Lyrics.fetch(track);
+            } catch (Throwable ignored) {
+                fetched = Lyrics.Document.EMPTY;
+            }
+            Lyrics.Document doc = fetched;
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing() || !key.equals(lyricsTrackKey) || playerLyricsView == null) return;
                 playerLyricsView.setDocument(doc, now == null ? 0L : now.position());
