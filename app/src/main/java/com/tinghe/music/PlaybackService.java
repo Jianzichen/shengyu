@@ -294,6 +294,7 @@ public final class PlaybackService extends Service {
 
     List<Catalog.Song> queue() { return queue; }
     List<Integer> queueOrder() { return order.indices(); }
+    String activeRemoteUri() { return activeUri == null ? "" : activeUri; }
     PlaybackFallback.Health sourceHealth(LxSources.Source source) { return fallback.health(source); }
 
     String replacementSource(Catalog.Song song) {

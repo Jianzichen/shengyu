@@ -47,4 +47,16 @@ public class LyricsTest {
         assertEquals(12_340L, kwDoc.lines().get(0).timeMs());
         assertEquals("来人间走个过场", kwDoc.lines().get(0).text());
     }
+
+    @Test
+    public void detectsSonosExternalOccupancy() {
+        var tv = new Renderer.State("PLAYING", "x-sonos-htastream:RINCON_001:spdif", 0, 0);
+        assertEquals("正被电视占用（HDMI / 光纤）", Renderer.occupancyLabel(tv, "http://192.168.1.2:8080/track.flac"));
+
+        var ours = new Renderer.State("PLAYING", "http://192.168.1.2:8080/track.flac", 10_000, 200_000);
+        assertEquals("", Renderer.occupancyLabel(ours, "http://192.168.1.2:8080/track.flac"));
+
+        var spotify = new Renderer.State("PLAYING", "x-sonos-spotify:spotify:track:123", 0, 0);
+        assertEquals("正被 Spotify 占用", Renderer.occupancyLabel(spotify, ""));
+    }
 }

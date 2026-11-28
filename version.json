@@ -1,7 +1,7 @@
 {
-  "versionCode": 41,
-  "versionName": "0.9.1",
-  "notes": "1. 全屏播放器新增多平台同步歌词功能（支持网易云、酷我、QQ、酷狗及自动跨平台补齐）\n2. 点击歌曲黑胶封面平滑切换为歌词模式，轻点歌词页切回封面，支持手势滑动查看与进度条实时联动",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.1-release.apk",
+  "versionCode": 42,
+  "versionName": "0.9.2",
+  "notes": "1. 歌词模式将歌名与演唱者移至歌词上方并隐藏收藏/加歌单按钮，同时新增独立线程池与起播预加载显著提升歌词加载速度\n2. 切换播放设备时自动检测并提示 Sonos 是否正被电视（HDMI/光纤）或其他设备占用\n3. 导入或移除洛雪自定义音源后立即刷新设置页与提示当前导入数量",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.2-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu"
 }

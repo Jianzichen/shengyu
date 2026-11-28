@@ -37,8 +37,8 @@ final class Lyrics {
     }
 
     private static final int MAX_CACHE = 40;
-    private static final int CONNECT_TIMEOUT_MS = 5_000;
-    private static final int READ_TIMEOUT_MS = 6_000;
+    private static final int CONNECT_TIMEOUT_MS = 2_500;
+    private static final int READ_TIMEOUT_MS = 3_500;
     private static final Pattern TIME_TAG = Pattern.compile("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?]");
     private static final Pattern OFFSET_TAG = Pattern.compile("\\[offset:([+-]?\\d+)]", Pattern.CASE_INSENSITIVE);
     private static final Pattern META_TAG = Pattern.compile("^\\[(?:ti|ar|al|by|re|ve|id|hash|sign|qq|total|offset):.*]$", Pattern.CASE_INSENSITIVE);

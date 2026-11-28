@@ -123,6 +123,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService tasks = Executors.newFixedThreadPool(3);
     private final ExecutorService providers = Executors.newFixedThreadPool(6);
     private final ExecutorService artwork = Executors.newFixedThreadPool(5);
+    private final ExecutorService lyricsPool = Executors.newFixedThreadPool(2);
     private final Map<CoverArt.Thumbnail, List<WeakReference<ImageView>>> pendingArtwork = new HashMap<>();
     private final Map<ImageView, CoverArt.Thumbnail> artworkToLoad = new WeakHashMap<>();
     private final Runnable artworkPrefetch = this::loadVisibleArtwork;
@@ -249,14 +250,19 @@ public final class MainActivity extends Activity {
     private Renderer.Device savedSonos;
     private boolean checkingSonos;
     private String sonosStatus = "";
+    private final Map<String, String> deviceOccupancy = new HashMap<>();
 
     private SeekBar playerPosition;
     private WaveformSeekView playerWaveSeek;
     private VinylVisualizerView playerVinyl;
     private View playerCoverStage;
+    private View playerLyricsContainer;
+    private TextView playerLyricsTitle;
+    private TextView playerLyricsArtist;
     private LyricsView playerLyricsView;
     private boolean playerLyricsMode;
     private String lyricsTrackKey = "";
+    private String prefetchedLyricsKey = "";
     private Future<?> lyricsTask;
     private LinearLayout playerSourceRibbon;
     private TextView playerSourceText;
@@ -1946,8 +1952,9 @@ public final class MainActivity extends Activity {
     }
 
     private void showSourceManager() {
-        showSheet("第三方音源", (dialog, content) -> {
-            List<LxSources.Source> installed = lxSources.all();
+        List<LxSources.Source> installed = lxSources.all();
+        String title = installed.isEmpty() ? "洛雪自定义音源" : "洛雪自定义音源（已导入 " + installed.size() + " 个）";
+        showSheet(title, (dialog, content) -> {
             if (installed.isEmpty()) {
                 content.addView(label("平台歌曲无法播放时，会自动尝试已添加的洛雪音源。", 14, muted, false), matchWrap());
             } else {
@@ -1968,7 +1975,8 @@ public final class MainActivity extends Activity {
                                         () -> moveLxSource(source, 1)), matchWrap());
                                 actions.addView(sheetRow("trash", "移除音源", "", false, () -> {
                                     lxSources.remove(source);
-                                    if (tab == Tab.DISCOVER) refreshBrowse();
+                                    if (page == Page.APPEARANCE) render();
+                                    else if (tab == Tab.DISCOVER) refreshBrowse();
                                     showSourceManager();
                                 }), matchWrap());
                             })), matchWrap());
@@ -2067,8 +2075,10 @@ public final class MainActivity extends Activity {
                         sourceImportTask = null;
                         if (installed != null) {
                             dialog.dismiss();
-                            Toast.makeText(this, "已添加 " + installed.name(), Toast.LENGTH_SHORT).show();
-                            if (tab == Tab.DISCOVER) refreshBrowse();
+                            int total = lxSources.all().size();
+                            Toast.makeText(this, "已添加 " + installed.name() + "（当前共导入 " + total + " 个音源）", Toast.LENGTH_SHORT).show();
+                            if (page == Page.APPEARANCE) render();
+                            else if (tab == Tab.DISCOVER) refreshBrowse();
                             showSourceManager();
                             return;
                         }
@@ -3380,6 +3390,8 @@ public final class MainActivity extends Activity {
 
     private void showOutputs() {
         if (sonosAddress != null) connectSavedSonos();
+        if (savedSonos != null) probeDeviceOccupancy(savedSonos);
+        for (Renderer.Device d : outputs) probeDeviceOccupancy(d);
         showSheet("播放设备", (dialog, content) -> {
             outputRows = content;
             renderOutputs();
@@ -3408,6 +3420,7 @@ public final class MainActivity extends Activity {
                 } else {
                     savedSonos = device;
                     sonosStatus = "";
+                    probeDeviceOccupancy(device);
                 }
                 renderOutputs();
             });
@@ -3431,10 +3444,35 @@ public final class MainActivity extends Activity {
                 scanComplete = true;
                 scannedAt = SystemClock.elapsedRealtime();
                 outputs = devices;
+                for (Renderer.Device d : devices) probeDeviceOccupancy(d);
                 renderOutputs();
                 renderSonosSetup();
             });
         });
+    }
+
+    private void probeDeviceOccupancy(Renderer.Device device) {
+        if (device == null) return;
+        String key = deviceKey(device);
+        String ourUri = playback == null ? "" : playback.activeRemoteUri();
+        providers.execute(() -> {
+            String label = "";
+            try {
+                Renderer.Device coordinator = Renderer.coordinator(device);
+                Renderer.State remote = Renderer.state(coordinator);
+                label = Renderer.occupancyLabel(remote, ourUri);
+            } catch (Exception ignored) {}
+            String result = label;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                String prev = deviceOccupancy.put(key, result);
+                if (!result.equals(prev) && outputRows != null) renderOutputs();
+            });
+        });
+    }
+
+    private static String deviceKey(Renderer.Device device) {
+        return device.id() != null && !device.id().isEmpty() ? device.id() : device.transport().toString();
     }
 
     private void renderOutputs() {
@@ -3443,7 +3481,11 @@ public final class MainActivity extends Activity {
         Renderer.Device selected = now == null ? null : now.output();
         outputRows.addView(sheetRow("device", "本机", "在手机上播放", selected == null, () -> chooseOutput(null)), matchWrap());
         if (savedSonos != null) {
-            outputRows.addView(sheetRow("cast", savedSonos.name(), "已配置地址 · " + sonosAddress.getHost(),
+            String busy = deviceOccupancy.getOrDefault(deviceKey(savedSonos), "");
+            String sub = busy.isEmpty()
+                    ? "已配置地址 · " + sonosAddress.getHost()
+                    : "已占用 · " + busy + "（点击可接管）";
+            outputRows.addView(sheetRow("cast", savedSonos.name(), sub,
                     sameDevice(savedSonos, selected), () -> chooseOutput(savedSonos)), matchWrap());
         } else if (sonosAddress != null) {
             String detail = checkingSonos ? "正在连接 " + sonosAddress.getHost() + "…" : sonosStatus;
@@ -3457,7 +3499,9 @@ public final class MainActivity extends Activity {
         for (Renderer.Device device : outputs) {
             if (sameDevice(device, savedSonos)) continue;
             boolean checked = sameDevice(device, selected);
-            outputRows.addView(sheetRow("cast", device.name(), device.model(), checked, () -> chooseOutput(device)), matchWrap());
+            String busy = deviceOccupancy.getOrDefault(deviceKey(device), "");
+            String sub = busy.isEmpty() ? device.model() : "已占用 · " + busy;
+            outputRows.addView(sheetRow("cast", device.name(), sub, checked, () -> chooseOutput(device)), matchWrap());
         }
         castVolume = null;
         castVolumeValue = null;
@@ -3547,10 +3591,27 @@ public final class MainActivity extends Activity {
                 || previous.mode() != snapshot.mode())) {
             renderQueueRows();
         }
+        if (track != null) prefetchLyrics(track);
         if (page == Page.PLAYER) {
             if (track != null && playerTitle == null) render();
             else updatePlayer();
         }
+    }
+
+    private void prefetchLyrics(Catalog.Track track) {
+        String key = Lyrics.cacheKey(track);
+        if (Lyrics.cached(key) != null || key.equals(prefetchedLyricsKey)) return;
+        prefetchedLyricsKey = key;
+        lyricsPool.execute(() -> {
+            Lyrics.Document doc = Lyrics.fetch(track);
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing() || playerLyricsView == null) return;
+                if (now != null && now.track() != null && key.equals(Lyrics.cacheKey(now.track()))) {
+                    lyricsTrackKey = key;
+                    playerLyricsView.setDocument(doc, now.position());
+                }
+            });
+        });
     }
 
     private void showPlayer() {
@@ -3564,6 +3625,9 @@ public final class MainActivity extends Activity {
         playerTitle = null;
         playerCover = null;
         playerCoverStage = null;
+        playerLyricsContainer = null;
+        playerLyricsTitle = null;
+        playerLyricsArtist = null;
         playerLyricsView = null;
         lyricsTrackKey = "";
         playerIdentity = null;
@@ -3609,6 +3673,25 @@ public final class MainActivity extends Activity {
         playerLyricsView = new LyricsView(this);
         playerLyricsView.setPalette(ink, muted, accent);
         playerLyricsView.setOnTapListener(() -> setPlayerLyricsMode(false, true));
+
+        LinearLayout lyricsBox = column();
+        lyricsBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout lyricsHeader = column();
+        lyricsHeader.setGravity(Gravity.CENTER_HORIZONTAL);
+        lyricsHeader.setPadding(dp(8), dp(2), dp(8), dp(10));
+        playerLyricsTitle = label("", compact ? 18 : 20, ink, true);
+        playerLyricsTitle.setGravity(Gravity.CENTER);
+        playerLyricsTitle.setMaxLines(2);
+        playerLyricsTitle.setEllipsize(TextUtils.TruncateAt.END);
+        lyricsHeader.addView(playerLyricsTitle, matchWrap());
+        gap(lyricsHeader, 3);
+        playerLyricsArtist = single("", 13, muted, false);
+        playerLyricsArtist.setGravity(Gravity.CENTER);
+        lyricsHeader.addView(playerLyricsArtist, matchWrap());
+        lyricsHeader.setOnClickListener(v -> setPlayerLyricsMode(false, true));
+        lyricsBox.addView(lyricsHeader, matchWrap());
+        lyricsBox.addView(playerLyricsView, new LinearLayout.LayoutParams(-1, 0, 1f));
+        playerLyricsContainer = lyricsBox;
 
         // Source & Quality Status Ribbon right below the vinyl disc
         playerSourceRibbon = row();
@@ -3682,7 +3765,7 @@ public final class MainActivity extends Activity {
             FrameLayout mediaStage = new FrameLayout(this);
             playerCoverStage = vinylHolder;
             mediaStage.addView(vinylHolder, new FrameLayout.LayoutParams(-1, -1));
-            mediaStage.addView(playerLyricsView, new FrameLayout.LayoutParams(-1, -1));
+            mediaStage.addView(playerLyricsContainer, new FrameLayout.LayoutParams(-1, -1));
             artBounds.gravity = Gravity.CENTER_VERTICAL;
             hero.addView(mediaStage, artBounds);
             playerCover = mediaStage;
@@ -3705,7 +3788,7 @@ public final class MainActivity extends Activity {
             coverGroup.addView(playerSourceRibbon, ribParams);
             playerCoverStage = coverGroup;
             mediaStage.addView(coverGroup, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
-            mediaStage.addView(playerLyricsView, new FrameLayout.LayoutParams(-1, dp(vinylSize + 40), Gravity.CENTER));
+            mediaStage.addView(playerLyricsContainer, new FrameLayout.LayoutParams(-1, dp(vinylSize + 112), Gravity.CENTER));
             body.addView(mediaStage, matchWrap());
             gap(body, 14);
             body.addView(identity, matchWrap());
@@ -3842,19 +3925,22 @@ public final class MainActivity extends Activity {
 
     private void setPlayerLyricsMode(boolean lyricsMode, boolean animate) {
         playerLyricsMode = lyricsMode;
-        if (playerCoverStage == null || playerLyricsView == null) return;
+        if (playerCoverStage == null || playerLyricsContainer == null) return;
+        if (playerIdentity != null) {
+            playerIdentity.setVisibility(lyricsMode ? View.GONE : View.VISIBLE);
+        }
         if (!animate) {
             playerCoverStage.animate().cancel();
-            playerLyricsView.animate().cancel();
+            playerLyricsContainer.animate().cancel();
             playerCoverStage.setAlpha(lyricsMode ? 0f : 1f);
             playerCoverStage.setVisibility(lyricsMode ? View.INVISIBLE : View.VISIBLE);
-            playerLyricsView.setAlpha(lyricsMode ? 1f : 0f);
-            playerLyricsView.setVisibility(lyricsMode ? View.VISIBLE : View.GONE);
+            playerLyricsContainer.setAlpha(lyricsMode ? 1f : 0f);
+            playerLyricsContainer.setVisibility(lyricsMode ? View.VISIBLE : View.GONE);
             if (lyricsMode && now != null && now.track() != null) ensureLyricsLoaded(now.track());
             return;
         }
-        View show = lyricsMode ? playerLyricsView : playerCoverStage;
-        View hide = lyricsMode ? playerCoverStage : playerLyricsView;
+        View show = lyricsMode ? playerLyricsContainer : playerCoverStage;
+        View hide = lyricsMode ? playerCoverStage : playerLyricsContainer;
         hide.animate().cancel();
         show.animate().cancel();
         hide.animate().alpha(0f).setDuration(170).withEndAction(() ->
@@ -3864,7 +3950,7 @@ public final class MainActivity extends Activity {
         show.animate().alpha(1f).setDuration(200).start();
         if (lyricsMode && now != null && now.track() != null) {
             ensureLyricsLoaded(now.track());
-            playerLyricsView.setPosition(now.position());
+            if (playerLyricsView != null) playerLyricsView.setPosition(now.position());
         }
     }
 
@@ -3883,7 +3969,7 @@ public final class MainActivity extends Activity {
         lyricsTrackKey = key;
         if (lyricsTask != null) lyricsTask.cancel(true);
         playerLyricsView.setLoading(true);
-        lyricsTask = tasks.submit(() -> {
+        lyricsTask = lyricsPool.submit(() -> {
             Lyrics.Document doc = Lyrics.fetch(track);
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing() || !key.equals(lyricsTrackKey) || playerLyricsView == null) return;
@@ -3916,7 +4002,10 @@ public final class MainActivity extends Activity {
             if (!dragging) playerLyricsView.setPosition(now.position());
         }
         setTextIfChanged(playerTitle, track.title());
-        setTextIfChanged(playerArtist, track.artist().isEmpty() ? "未知艺人" : track.artist());
+        String artistText = track.artist().isEmpty() ? "未知艺人" : track.artist();
+        setTextIfChanged(playerArtist, artistText);
+        if (playerLyricsTitle != null) setTextIfChanged(playerLyricsTitle, track.title());
+        if (playerLyricsArtist != null) setTextIfChanged(playerLyricsArtist, artistText);
         boolean favorite = now.song() != null && favoriteIndex(now.song()) >= 0;
         playerFavorite.change(favorite ? "heart-fill" : "heart", favorite ? "取消收藏" : "收藏歌曲");
         playerFavorite.setSelected(favorite);
@@ -4231,6 +4320,7 @@ public final class MainActivity extends Activity {
         tasks.shutdownNow();
         providers.shutdownNow();
         artwork.shutdownNow();
+        lyricsPool.shutdownNow();
         super.onDestroy();
     }
 

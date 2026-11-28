@@ -208,6 +208,22 @@ final class Renderer {
                 millis(value(position, "RelTime")), millis(value(position, "TrackDuration")));
     }
 
+    static String occupancyLabel(State remote, String ourUri) {
+        if (remote == null) return "";
+        String uri = remote.uri() == null ? "" : remote.uri().trim();
+        if (uri.isEmpty()) return "";
+        if (ourUri != null && !ourUri.isEmpty() && ourUri.equals(uri)) return "";
+        String lower = uri.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("x-sonos-htastream:")) return "正被电视占用（HDMI / 光纤）";
+        if (lower.startsWith("x-rincon-stream:")) return "正被线路输入占用";
+        if (lower.startsWith("x-sonos-vli:") || lower.contains("airplay")) return "正被 AirPlay / 其他设备占用";
+        if (lower.startsWith("x-sonos-spotify:")) return "正被 Spotify 占用";
+        if (lower.startsWith("x-sonosapi-stream:") || lower.startsWith("x-sonosapi-radio:")) return "正在播放网络电台";
+        String transport = remote.transport() == null ? "" : remote.transport();
+        if ("PLAYING".equals(transport) || "TRANSITIONING".equals(transport)) return "正被其他设备占用";
+        return "";
+    }
+
     static int volume(Device device) throws Exception {
         if (device.rendering() == null) throw new IOException("No volume control");
         Document reply = action(device.rendering(), RENDERING, "GetVolume",
