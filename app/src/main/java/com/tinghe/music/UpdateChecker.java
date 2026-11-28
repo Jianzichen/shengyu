@@ -1,0 +1,159 @@
+package com.tinghe.music;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Lightweight GitHub update checker (zero third-party dependencies).
+ * Checks the repository's version.json on main first, then falls back to
+ * GitHub Releases API, and picks whichever advertises a newer version.
+ */
+final class UpdateChecker {
+    static final String VERSION_JSON_URL =
+            "https://raw.githubusercontent.com/Jianzichen/shengyu/main/version.json";
+    static final String GITHUB_RELEASE_API_URL =
+            "https://api.github.com/repos/Jianzichen/shengyu/releases/latest";
+    static final String REPO_HOME_URL = "https://github.com/Jianzichen/shengyu";
+
+    private static final int CONNECT_TIMEOUT_MS = 5_000;
+    private static final int READ_TIMEOUT_MS = 6_000;
+
+    record Release(long versionCode, String versionName, String notes, String downloadUrl, String pageUrl) {
+        String bestUrl() {
+            if (downloadUrl != null && !downloadUrl.isEmpty()) return downloadUrl;
+            if (pageUrl != null && !pageUrl.isEmpty()) return pageUrl;
+            return REPO_HOME_URL;
+        }
+    }
+
+    private UpdateChecker() {}
+
+    static Release checkLatest() throws IOException {
+        Release fromManifest = null;
+        Release fromGithub = null;
+        IOException lastError = null;
+        try {
+            fromManifest = parseManifestJson(fetchText(VERSION_JSON_URL));
+        } catch (IOException | JSONException e) {
+            if (e instanceof IOException io) lastError = io;
+        }
+        try {
+            fromGithub = parseGithubReleaseJson(fetchText(GITHUB_RELEASE_API_URL));
+        } catch (IOException | JSONException e) {
+            if (e instanceof IOException io) lastError = io;
+        }
+        if (fromManifest != null && fromGithub != null) {
+            return isNewer(fromGithub.versionCode(), fromGithub.versionName(),
+                    fromManifest.versionCode(), fromManifest.versionName()) ? fromGithub : fromManifest;
+        }
+        if (fromManifest != null) return fromManifest;
+        if (fromGithub != null) return fromGithub;
+        if (lastError != null) throw lastError;
+        throw new IOException("无法获取版本信息");
+    }
+
+    static Release parseManifestJson(String body) throws JSONException {
+        JSONObject json = new JSONObject(body);
+        long code = json.optLong("versionCode", 0L);
+        String name = normalizeVersion(json.optString("versionName", ""));
+        if (name.isEmpty() && code <= 0) return null;
+        String notes = json.optString("notes", "").trim();
+        String download = json.optString("downloadUrl", "").trim();
+        String page = json.optString("pageUrl", REPO_HOME_URL).trim();
+        return new Release(code, name, notes, download, page);
+    }
+
+    static Release parseGithubReleaseJson(String body) throws JSONException {
+        JSONObject json = new JSONObject(body);
+        String tag = normalizeVersion(json.optString("tag_name", ""));
+        if (tag.isEmpty()) return null;
+        String notes = json.optString("body", "").trim();
+        String page = json.optString("html_url", REPO_HOME_URL).trim();
+        String apkUrl = "";
+        JSONArray assets = json.optJSONArray("assets");
+        if (assets != null) {
+            for (int i = 0; i < assets.length(); i++) {
+                JSONObject asset = assets.optJSONObject(i);
+                if (asset == null) continue;
+                String name = asset.optString("name", "");
+                String url = asset.optString("browser_download_url", "");
+                if (name.endsWith(".apk") && !url.isEmpty()) {
+                    apkUrl = url;
+                    break;
+                }
+            }
+        }
+        return new Release(0L, tag, notes, apkUrl, page);
+    }
+
+    static boolean isNewer(long candidateCode, String candidateName, long currentCode, String currentName) {
+        if (candidateCode > 0 && currentCode > 0 && candidateCode != currentCode) {
+            return candidateCode > currentCode;
+        }
+        return compareSemver(normalizeVersion(candidateName), normalizeVersion(currentName)) > 0;
+    }
+
+    static String normalizeVersion(String raw) {
+        if (raw == null) return "";
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("v") || trimmed.startsWith("V")) {
+            trimmed = trimmed.substring(1).trim();
+        }
+        return trimmed;
+    }
+
+    static int compareSemver(String a, String b) {
+        if (a.isEmpty() && b.isEmpty()) return 0;
+        if (a.isEmpty()) return -1;
+        if (b.isEmpty()) return 1;
+        String[] pa = a.split("[^0-9]+");
+        String[] pb = b.split("[^0-9]+");
+        int max = Math.max(pa.length, pb.length);
+        for (int i = 0; i < max; i++) {
+            int va = i < pa.length && !pa[i].isEmpty() ? parseIntSafe(pa[i]) : 0;
+            int vb = i < pb.length && !pb[i].isEmpty() ? parseIntSafe(pb[i]) : 0;
+            if (va != vb) return Integer.compare(va, vb);
+        }
+        return 0;
+    }
+
+    private static int parseIntSafe(String token) {
+        try {
+            return Integer.parseInt(token);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private static String fetchText(String url) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestProperty("User-Agent", "Shengyu-Android");
+            conn.setRequestProperty("Accept", "application/json");
+            int code = conn.getResponseCode();
+            if (code != 200) throw new IOException("HTTP " + code);
+            try (InputStream in = conn.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    out.write(buf, 0, n);
+                    if (out.size() > 256 * 1024) break;
+                }
+                return out.toString(StandardCharsets.UTF_8.name());
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+}

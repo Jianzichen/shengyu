@@ -23,10 +23,21 @@ final class AudioRelay implements AutoCloseable {
     private final InetAddress speaker;
     private final ServerSocket server;
     private final ExecutorService workers = Executors.newFixedThreadPool(4);
+    private final Object sourceLock = new Object();
     private volatile Entry current;
     private volatile String error;
 
-    private record Entry(String path, Catalog.Track track) {}
+    private static final class Entry {
+        final String path;
+        final Catalog.Track track;
+        ResilientAudioDataSource chunked;
+        boolean chunkedProbed;
+
+        Entry(String path, Catalog.Track track) {
+            this.path = path;
+            this.track = track;
+        }
+    }
 
     AudioRelay(Renderer.Device device) throws IOException {
         speaker = InetAddress.getByName(device.location().getHost());
@@ -57,8 +68,35 @@ final class AudioRelay implements AutoCloseable {
             default -> ".mp3";
         };
         error = null;
-        current = new Entry("/" + UUID.randomUUID() + "/track" + extension, track);
-        return "http://" + server.getInetAddress().getHostAddress() + ":" + server.getLocalPort() + current.path();
+        Entry previous = current;
+        Entry next = new Entry("/" + UUID.randomUUID() + "/track" + extension, track);
+        current = next;
+        closeEntrySource(previous);
+        return "http://" + server.getInetAddress().getHostAddress() + ":" + server.getLocalPort() + next.path;
+    }
+
+    private void closeEntrySource(Entry entry) {
+        if (entry == null) return;
+        ResilientAudioDataSource toClose;
+        synchronized (sourceLock) {
+            toClose = entry.chunked;
+            entry.chunked = null;
+        }
+        if (toClose != null) toClose.close();
+    }
+
+    private ResilientAudioDataSource chunkedSourceFor(Entry entry) {
+        synchronized (sourceLock) {
+            if (entry != current) return null;
+            if (entry.chunkedProbed) return entry.chunked;
+            entry.chunkedProbed = true;
+            try {
+                entry.chunked = ResilientAudioDataSource.open(entry.track.audio());
+            } catch (IOException ignored) {
+                entry.chunked = null;
+            }
+            return entry.chunked;
+        }
     }
 
     String error() { return error; }
@@ -89,7 +127,7 @@ final class AudioRelay implements AutoCloseable {
             OutputStream output = socket.getOutputStream();
             String[] first = line(input).split(" ");
             Entry entry = current;
-            if (first.length != 3 || entry == null || !entry.path().equals(first[1])) {
+            if (first.length != 3 || entry == null || !entry.path.equals(first[1])) {
                 simple(output, "404 Not Found");
                 return;
             }
@@ -109,7 +147,7 @@ final class AudioRelay implements AutoCloseable {
                 return;
             }
             try {
-                remote(entry.track(), output, head, range);
+                remote(entry, output, head, range);
             } catch (UpstreamError failure) {
                 if (entry == current) error = failure.getMessage();
                 simple(output, "502 Bad Gateway");
@@ -121,7 +159,57 @@ final class AudioRelay implements AutoCloseable {
         }
     }
 
-    private void remote(Catalog.Track track, OutputStream output, boolean head, String range) throws IOException {
+    private void remote(Entry entry, OutputStream output, boolean head, String range) throws IOException {
+        ResilientAudioDataSource chunked = chunkedSourceFor(entry);
+        if (chunked != null) {
+            serveChunked(entry, chunked, output, head, range);
+            return;
+        }
+        remoteDirect(entry.track, output, head, range);
+    }
+
+    private void serveChunked(Entry entry, ResilientAudioDataSource source, OutputStream output,
+                              boolean head, String range) throws IOException {
+        long size = source.getSize();
+        long start = 0;
+        long end = size - 1;
+        boolean partial = !range.isEmpty();
+        if (partial) {
+            String[] parts = range.substring(6).split("-", -1);
+            start = parts[0].isEmpty() ? Math.max(0, size - Long.parseLong(parts[1])) : Long.parseLong(parts[0]);
+            end = parts[0].isEmpty() || parts[1].isEmpty() ? size - 1 : Math.min(size - 1, Long.parseLong(parts[1]));
+            if (start >= size || start > end) {
+                headers(output, "416 Range Not Satisfiable", entry.track.type(), 0, "bytes */" + size);
+                return;
+            }
+        }
+        long length = end - start + 1;
+        if (partial) {
+            headers(output, "206 Partial Content", entry.track.type(), length, "bytes " + start + "-" + end + "/" + size);
+        } else {
+            headers(output, "200 OK", entry.track.type(), length, null);
+        }
+        if (head) return;
+        byte[] buffer = new byte[32_768];
+        long pos = start;
+        long remaining = length;
+        while (remaining > 0 && entry == current) {
+            int want = (int) Math.min(buffer.length, remaining);
+            int read;
+            try {
+                read = source.readAt(pos, buffer, 0, want);
+            } catch (IOException upstreamFailure) {
+                throw new UpstreamError(upstreamFailure.getMessage() == null ? "音源分片读取失败" : upstreamFailure.getMessage());
+            }
+            if (read <= 0) break;
+            output.write(buffer, 0, read);
+            pos += read;
+            remaining -= read;
+        }
+        output.flush();
+    }
+
+    private void remoteDirect(Catalog.Track track, OutputStream output, boolean head, String range) throws IOException {
         HttpURLConnection upstream = open(track.audio(), range);
         try {
             int code = upstream.getResponseCode();
@@ -247,7 +335,9 @@ final class AudioRelay implements AutoCloseable {
     }
 
     @Override public void close() {
+        Entry previous = current;
         current = null;
+        closeEntrySource(previous);
         try { server.close(); } catch (IOException ignored) {}
         workers.shutdownNow();
     }

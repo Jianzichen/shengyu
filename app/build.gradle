@@ -7,11 +7,11 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.tinghe.music'
+        applicationId 'com.shengyu.music'
         minSdk 26
         targetSdk 35
-        versionCode 32
-        versionName '0.8.2'
+        versionCode 38
+        versionName '0.8.8'
     }
 
     compileOptions {

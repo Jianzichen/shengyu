@@ -6,11 +6,11 @@
 
 原生安卓无损聚合音乐播放器 — 免登录全网听歌、智能整曲换源与 Sonos／DLNA 局域网投放
 
-[![Version](https://img.shields.io/badge/Version-0.8.2-D95338?style=flat-square)](releases/shengyu-0.8.2-release.apk)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.8.2-release.apk)
+[![Version](https://img.shields.io/badge/Version-0.8.8-D95338?style=flat-square)](releases/shengyu-0.8.8-release.apk)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.8.8-release.apk)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[下载最新正式版 APK (v0.8.2)](releases/shengyu-0.8.2-release.apk)
+[下载最新正式版 APK (v0.8.8)](releases/shengyu-0.8.8-release.apk)
 
 </div>
 
@@ -46,15 +46,15 @@
    - 外观支持 **跟随系统 / 白天 / 黑夜** 显示模式，并提供 **朱砂（落墨点朱）、松烟（松烟入画）、青砚（石砚清欢）、夭桃（灼灼夭桃）** 四套东方诗意主题。
 5. **收藏、歌单与稳定续播**
    - 支持收藏歌曲、自建跨平台歌单（空歌单自动生成渐变艺术封面）、收藏第三方平台歌单，以及左滑快捷移除／取消收藏。
-   - 接入原生 `MediaSession` + `Notification.MediaStyle` 锁屏与通知栏媒体卡片，持有 `WifiLock` 防后台断流，支持断网重连自动续播与进程重启后记忆上次歌曲及进度。
+   - 接入原生 `MediaSession` + `Notification.MediaStyle` 锁屏与通知栏媒体卡片，内置分片断点续传流式缓冲、Sonos 投放静音音轨保活与中途断流自动续播，并支持应用内新版本提醒与分品牌后台播放指南。
 
 ---
 
 ## 下载安装
 
-直接下载正式签名安装包（兼容 Android 8.0 及以上设备）：
+直接下载正式签名安装包（包名 `com.shengyu.music`，兼容 Android 8.0 及以上设备）：
 
-- **[shengyu-0.8.2-release.apk](releases/shengyu-0.8.2-release.apk)**（`v0.8.2` · `versionCode 32`）
+- **[shengyu-0.8.8-release.apk](releases/shengyu-0.8.8-release.apk)**（`v0.8.8` · `versionCode 38`）
 
 ---
 

@@ -102,6 +102,7 @@ public final class MainActivity extends Activity {
     private static final String DAY_PACK_KEY = "dayPack";
     private static final String SONOS_ADDRESS_KEY = "sonosAddress";
     private static final String SONOS_ID_KEY = "sonosId";
+    private static final String SKIPPED_UPDATE_KEY = "skippedUpdateVersion";
     private static final int CHART_PREVIEW_SIZE = 10;
     private static final int GRID_PREVIEW_SIZE = 6;
     private static final long CHART_REFRESH_INTERVAL = 5 * 60_000L;
@@ -243,6 +244,8 @@ public final class MainActivity extends Activity {
     private LinearLayout queueRows;
     private URI sonosAddress;
     private String sonosId;
+    private UpdateChecker.Release availableUpdate;
+    private boolean checkingUpdate;
     private Renderer.Device savedSonos;
     private boolean checkingSonos;
     private String sonosStatus = "";
@@ -374,6 +377,7 @@ public final class MainActivity extends Activity {
                 if (tab == Tab.DISCOVER) refreshBrowse();
             });
         });
+        checkForUpdates(false);
     }
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
@@ -1435,14 +1439,190 @@ public final class MainActivity extends Activity {
         body.addView(sources, matchWrap());
 
         gap(body, 20);
+        body.addView(label("后台播放", 13, muted, true));
+        gap(body, 9);
+        BackgroundGuide.Guide bgGuide = BackgroundGuide.forCurrentDevice();
+        LinearLayout guideRow = sheetRow("device", "后台播放指南",
+                bgGuide.brandLabel() + " · 防止锁屏或切桌面后被系统暂停", false, this::showBackgroundGuideSheet);
+        guideRow.setBackground(outline(surface, 16, line));
+        guideRow.addView(new Glyph("forward", muted), sized(34, 42));
+        body.addView(guideRow, matchWrap());
+
+        gap(body, 20);
         body.addView(label("关于", 13, muted, true));
         gap(body, 9);
         LinearLayout about = row();
         about.setPadding(dp(14), 0, dp(14), 0);
         about.setBackground(outline(surface, 16, line));
         about.addView(label("声屿", 15, ink, true), weight());
-        about.addView(label(installedVersion(), 13, muted, false));
+        if (availableUpdate != null) {
+            TextView badge = label("新版本 v" + availableUpdate.versionName(), 12, onAccent, true);
+            badge.setPadding(dp(9), dp(4), dp(9), dp(4));
+            badge.setBackground(shape(accent, 999));
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);
+            badgeLp.rightMargin = dp(8);
+            about.addView(badge, badgeLp);
+        }
+        about.addView(label(checkingUpdate ? "正在检查更新…" : installedVersion(), 13, muted, false));
+        about.addView(new Glyph("forward", muted), sized(26, 42));
+        about.setOnClickListener(v -> {
+            if (availableUpdate != null) showUpdateSheet(availableUpdate);
+            else checkForUpdates(true);
+        });
         body.addView(about, sized(-1, 52));
+    }
+
+    private long installedVersionCode() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (PackageManager.NameNotFoundException ignored) {
+            return 0L;
+        }
+    }
+
+    private String installedVersionName() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.versionName == null ? "" : info.versionName;
+        } catch (PackageManager.NameNotFoundException ignored) {
+            return "";
+        }
+    }
+
+    private void checkForUpdates(boolean manual) {
+        if (checkingUpdate) return;
+        checkingUpdate = true;
+        if (manual && page == Page.APPEARANCE) render();
+        long currentCode = installedVersionCode();
+        String currentName = installedVersionName();
+        tasks.execute(() -> {
+            UpdateChecker.Release found = null;
+            String error = null;
+            try {
+                UpdateChecker.Release latest = UpdateChecker.checkLatest();
+                if (latest != null && UpdateChecker.isNewer(latest.versionCode(), latest.versionName(),
+                        currentCode, currentName)) {
+                    found = latest;
+                }
+            } catch (Exception failed) {
+                error = "检查更新失败，请稍后重试";
+            }
+            UpdateChecker.Release update = found;
+            String errMsg = error;
+            runOnUiThread(() -> {
+                checkingUpdate = false;
+                if (isDestroyed() || isFinishing()) return;
+                availableUpdate = update;
+                if (page == Page.APPEARANCE) render();
+                if (update != null) {
+                    String skipped = getPreferences(MODE_PRIVATE).getString(SKIPPED_UPDATE_KEY, "");
+                    if (manual || !update.versionName().equals(skipped)) {
+                        showUpdateSheet(update);
+                    }
+                } else if (manual) {
+                    String tip = errMsg != null ? errMsg : "当前已是最新版本 (v" + currentName + ")";
+                    Toast.makeText(this, tip, Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
+    private void showBackgroundGuideSheet() {
+        BackgroundGuide.Guide guide = BackgroundGuide.forCurrentDevice();
+        showSheet("后台播放指南", (dialog, content) -> {
+            content.addView(label("已识别当前机型：" + guide.brandLabel() + "（按以下顺序设置即可稳定后台与锁屏播放）", 13, muted, false));
+            gap(content, 12);
+            List<String> steps = guide.steps();
+            for (int i = 0; i < steps.size(); i++) {
+                LinearLayout item = row();
+                item.setGravity(Gravity.TOP);
+                item.setPadding(dp(12), dp(11), dp(12), dp(11));
+                item.setBackground(shape(panelMuted, 14));
+
+                TextView num = label(String.valueOf(i + 1), 12, onAccent, true);
+                num.setGravity(Gravity.CENTER);
+                num.setBackground(shape(accent, 999));
+                LinearLayout.LayoutParams numLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+                numLp.rightMargin = dp(10);
+                numLp.topMargin = dp(1);
+                item.addView(num, numLp);
+
+                TextView stepText = label(steps.get(i), 14, ink, false);
+                stepText.setLineSpacing(dp(3), 1f);
+                item.addView(stepText, weight());
+
+                content.addView(item, matchWrap());
+                if (i + 1 < steps.size()) gap(content, 8);
+            }
+            gap(content, 18);
+
+            LinearLayout actions = row();
+            TextView ok = label("我知道了", 14, muted, true);
+            ok.setGravity(Gravity.CENTER);
+            ok.setBackground(outline(surface, 14, line));
+            ok.setOnClickListener(v -> dialog.dismiss());
+            LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+            okLp.rightMargin = dp(10);
+            actions.addView(ok, okLp);
+
+            TextView openSettings = label("前往应用信息", 14, onAccent, true);
+            openSettings.setGravity(Gravity.CENTER);
+            openSettings.setBackground(shape(accent, 14));
+            openSettings.setOnClickListener(v -> {
+                dialog.dismiss();
+                try {
+                    Intent details = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + getPackageName()));
+                    startActivity(details);
+                } catch (Exception ignored) {
+                    Toast.makeText(this, "请前往系统设置找到「声屿」进行配置", Toast.LENGTH_LONG).show();
+                }
+            });
+            actions.addView(openSettings, new LinearLayout.LayoutParams(0, dp(46), 1.35f));
+            content.addView(actions, matchWrap());
+        });
+    }
+
+    private void showUpdateSheet(UpdateChecker.Release release) {
+        showSheet("发现新版本 v" + release.versionName(), (dialog, content) -> {
+            content.addView(label("当前版本 v" + installedVersionName(), 13, muted, false));
+            gap(content, 12);
+            String notes = release.notes().isEmpty() ? "包含播放稳定性优化与体验改进，建议更新。" : release.notes();
+            TextView noteView = label(notes, 14, ink, false);
+            noteView.setLineSpacing(dp(4), 1f);
+            noteView.setPadding(dp(14), dp(12), dp(14), dp(12));
+            noteView.setBackground(shape(panelMuted, 14));
+            content.addView(noteView, matchWrap());
+            gap(content, 18);
+
+            LinearLayout actions = row();
+            TextView later = label("暂不更新", 14, muted, true);
+            later.setGravity(Gravity.CENTER);
+            later.setBackground(outline(surface, 14, line));
+            later.setOnClickListener(v -> {
+                getPreferences(MODE_PRIVATE).edit().putString(SKIPPED_UPDATE_KEY, release.versionName()).apply();
+                dialog.dismiss();
+            });
+            LinearLayout.LayoutParams laterLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+            laterLp.rightMargin = dp(10);
+            actions.addView(later, laterLp);
+
+            TextView download = label("前往下载更新", 14, onAccent, true);
+            download.setGravity(Gravity.CENTER);
+            download.setBackground(shape(accent, 14));
+            download.setOnClickListener(v -> {
+                dialog.dismiss();
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(release.bestUrl())));
+                } catch (Exception ignored) {
+                    Toast.makeText(this, "无法打开浏览器，请访问 GitHub 下载最新版", Toast.LENGTH_LONG).show();
+                }
+            });
+            LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(0, dp(46), 1.35f);
+            actions.addView(download, dlLp);
+            content.addView(actions, matchWrap());
+        });
     }
 
     private LinearLayout themeSwatchCard(UiTheme.DayPack pack) {
