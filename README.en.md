@@ -56,6 +56,15 @@ Install directly on Android 8.0+ devices (`com.shengyu.music`):
 
 - **[shengyu-0.9.4-release.apk](releases/shengyu-0.9.4-release.apk)** (`v0.9.4` · `versionCode 44`)
 
+> [!IMPORTANT]
+> **False-Positive Security Warnings on Some Devices (e.g., `a.gray.BulimiaTGen.f`)**
+>
+> **Shengyu is NOT a virus or malware.** It is 100% open-source under GNU AGPL-3.0 with **zero third-party SDKs, zero ads, and zero telemetry**. Some OEM security scanners (notably Huawei / HarmonyOS Phone Manager's built-in Tencent heuristic engine) may display a medium-risk / unwanted-app alert during installation or scanning for two reasons:
+> 1. **Sideloaded Distribution**: The APK is signed with an independent release key and is not distributed through vendor app stores;
+> 2. **Built-In In-App Updater**: To let users download new releases and launch the Android installer directly inside the app without switching to a browser, the app declares `REQUEST_INSTALL_PACKAGES`. Heuristic scanners generically flag this "self-downloading APK" pattern on sideloaded apps under the `a.gray.*` (grayware) label.
+>
+> **What to do**: You can safely mark Shengyu as trusted in **Phone Manager → Virus Scan / Risk Management**, or inspect the source code and compile the APK yourself from this repository.
+
 ---
 
 ## Build & Test
