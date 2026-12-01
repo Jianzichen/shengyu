@@ -6,11 +6,12 @@
 
 A native Android music player crafted for login-free multi-platform listening, instant source fallback, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-0.9.7-D95338?style=flat-square)](releases/shengyu-0.9.7-release.apk)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.7-release.apk)
+[![Version](https://img.shields.io/badge/Version-0.9.7-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v0.9.7)](releases/shengyu-0.9.7-release.apk)
+[Download Latest Release APK (v0.9.7)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 
@@ -54,7 +55,7 @@ A native Android music player crafted for login-free multi-platform listening, i
 
 Install directly on Android 8.0+ devices (`app.shengyu.music`):
 
-- **[shengyu-0.9.7-release.apk](releases/shengyu-0.9.7-release.apk)** (`v0.9.7` · `versionCode 47`)
+- **[Download Latest Release on GitHub Releases (v0.9.7)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v0.9.7` · `versionCode 47`)
 
 > [!IMPORTANT]
 > **About Sideload / Security Notices on Some Devices**
