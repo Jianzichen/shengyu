@@ -1,7 +1,7 @@
 {
-  "versionCode": 44,
-  "versionName": "0.9.4",
-  "notes": "1. 升级歌词匹配引擎：自动按实际播放的音源与真实时长匹配歌词，新增酷狗官方时长对齐歌词兜底、修复 QQ 歌词 Base64/JSONP 解码并移除误抓错歌逻辑，大幅提升歌词命中率与对轴准确度\n2. 不再缓存空歌词，网络恢复后可自动重新拉取",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.4-release.apk",
+  "versionCode": 45,
+  "versionName": "0.9.5",
+  "notes": "1. 修复从歌词页切回封面时封面跳动的问题，切换改为等高无抖动淡入淡出\n2. 恢复后台与锁屏状态下手机物理音量键远程控制 Sonos 音响音量的能力",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.5-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu"
 }

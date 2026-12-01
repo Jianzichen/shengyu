@@ -1042,8 +1042,9 @@ public final class PlaybackService extends Service {
             if (activeAudio && !wifiLock.isHeld()) wifiLock.acquire();
             else if (!activeAudio && wifiLock.isHeld()) wifiLock.release();
         }
-        if (output != null && activeAudio) startCastKeepalive();
-        else stopCastKeepalive();
+        // Keep local USAGE_MEDIA AudioTrack inactive during remote casting so Android/HarmonyOS
+        // routes background & lockscreen hardware volume keys to MediaSession's remote VolumeProvider.
+        stopCastKeepalive();
     }
 
     private void startCastKeepalive() {

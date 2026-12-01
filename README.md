@@ -6,11 +6,11 @@
 
 原生安卓无损聚合音乐播放器 — 免登录全网听歌、智能整曲换源与 Sonos／DLNA 局域网投放
 
-[![Version](https://img.shields.io/badge/Version-0.9.4-D95338?style=flat-square)](releases/shengyu-0.9.4-release.apk)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.4-release.apk)
+[![Version](https://img.shields.io/badge/Version-0.9.5-D95338?style=flat-square)](releases/shengyu-0.9.5-release.apk)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.5-release.apk)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[下载最新正式版 APK (v0.9.4)](releases/shengyu-0.9.4-release.apk)
+[下载最新正式版 APK (v0.9.5)](releases/shengyu-0.9.5-release.apk)
 
 </div>
 
@@ -54,7 +54,7 @@
 
 直接下载正式签名安装包（包名 `com.shengyu.music`，兼容 Android 8.0 及以上设备）：
 
-- **[shengyu-0.9.4-release.apk](releases/shengyu-0.9.4-release.apk)**（`v0.9.4` · `versionCode 44`）
+- **[shengyu-0.9.5-release.apk](releases/shengyu-0.9.5-release.apk)**（`v0.9.5` · `versionCode 45`）
 
 > [!IMPORTANT]
 > **关于部分手机安装或扫描提示「不良应用 / 风险应用（如 `a.gray.BulimiaTGen.f`）」的说明**

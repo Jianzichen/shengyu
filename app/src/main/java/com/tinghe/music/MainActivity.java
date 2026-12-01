@@ -3802,12 +3802,12 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams ribParams = sized(-2, -2);
             ribParams.gravity = Gravity.CENTER_HORIZONTAL;
             coverGroup.addView(playerSourceRibbon, ribParams);
+            gap(coverGroup, 14);
+            coverGroup.addView(identity, matchWrap());
             playerCoverStage = coverGroup;
-            mediaStage.addView(coverGroup, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
-            mediaStage.addView(playerLyricsContainer, new FrameLayout.LayoutParams(-1, dp(vinylSize + 112), Gravity.CENTER));
+            mediaStage.addView(coverGroup, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+            mediaStage.addView(playerLyricsContainer, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP));
             body.addView(mediaStage, matchWrap());
-            gap(body, 14);
-            body.addView(identity, matchWrap());
             gap(body, 10);
             body.addView(playerSonosInline, matchWrap());
         }
@@ -3942,8 +3942,8 @@ public final class MainActivity extends Activity {
     private void setPlayerLyricsMode(boolean lyricsMode, boolean animate) {
         playerLyricsMode = lyricsMode;
         if (playerCoverStage == null || playerLyricsContainer == null) return;
-        if (playerIdentity != null) {
-            playerIdentity.setVisibility(lyricsMode ? View.GONE : View.VISIBLE);
+        if (playerIdentity != null && playerIdentity.getParent() != playerCoverStage) {
+            playerIdentity.setVisibility(lyricsMode ? View.INVISIBLE : View.VISIBLE);
         }
         if (!animate) {
             playerCoverStage.animate().cancel();
@@ -3951,7 +3951,7 @@ public final class MainActivity extends Activity {
             playerCoverStage.setAlpha(lyricsMode ? 0f : 1f);
             playerCoverStage.setVisibility(lyricsMode ? View.INVISIBLE : View.VISIBLE);
             playerLyricsContainer.setAlpha(lyricsMode ? 1f : 0f);
-            playerLyricsContainer.setVisibility(lyricsMode ? View.VISIBLE : View.GONE);
+            playerLyricsContainer.setVisibility(lyricsMode ? View.VISIBLE : View.INVISIBLE);
             if (lyricsMode && now != null && now.track() != null) ensureLyricsLoaded(now.track());
             return;
         }
@@ -3960,7 +3960,7 @@ public final class MainActivity extends Activity {
         hide.animate().cancel();
         show.animate().cancel();
         hide.animate().alpha(0f).setDuration(170).withEndAction(() ->
-                hide.setVisibility(lyricsMode ? View.INVISIBLE : View.GONE)).start();
+                hide.setVisibility(View.INVISIBLE)).start();
         show.setAlpha(0f);
         show.setVisibility(View.VISIBLE);
         show.animate().alpha(1f).setDuration(200).start();
