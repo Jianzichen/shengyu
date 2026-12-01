@@ -1,7 +1,7 @@
 {
-  "versionCode": 45,
-  "versionName": "0.9.5",
-  "notes": "1. 修复从歌词页切回封面时封面跳动的问题，切换改为等高无抖动淡入淡出\n2. 恢复后台与锁屏状态下手机物理音量键远程控制 Sonos 音响音量的能力",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.5-release.apk",
+  "versionCode": 46,
+  "versionName": "0.9.6",
+  "notes": "1. 移除 REQUEST_INSTALL_PACKAGES 权限及应用内安装器以彻底消除华为/鸿蒙安全误报，保留应用内新版本提醒并改由浏览器安全下载\n2. 完整保留歌词无跳动切换与后台音量键控 Sonos 修复",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.6-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu"
 }

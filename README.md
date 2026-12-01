@@ -6,11 +6,11 @@
 
 原生安卓无损聚合音乐播放器 — 免登录全网听歌、智能整曲换源与 Sonos／DLNA 局域网投放
 
-[![Version](https://img.shields.io/badge/Version-0.9.5-D95338?style=flat-square)](releases/shengyu-0.9.5-release.apk)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.5-release.apk)
+[![Version](https://img.shields.io/badge/Version-0.9.6-D95338?style=flat-square)](releases/shengyu-0.9.6-release.apk)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.6-release.apk)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[下载最新正式版 APK (v0.9.5)](releases/shengyu-0.9.5-release.apk)
+[下载最新正式版 APK (v0.9.6)](releases/shengyu-0.9.6-release.apk)
 
 </div>
 
@@ -54,16 +54,12 @@
 
 直接下载正式签名安装包（包名 `com.shengyu.music`，兼容 Android 8.0 及以上设备）：
 
-- **[shengyu-0.9.5-release.apk](releases/shengyu-0.9.5-release.apk)**（`v0.9.5` · `versionCode 45`）
+- **[shengyu-0.9.6-release.apk](releases/shengyu-0.9.6-release.apk)**（`v0.9.6` · `versionCode 46`）
 
 > [!IMPORTANT]
-> **关于部分手机安装或扫描提示「不良应用 / 风险应用（如 `a.gray.BulimiaTGen.f`）」的说明**
+> **关于部分手机安装或扫描提示风险的说明**
 >
-> **本应用绝非病毒或恶意软件**，全部源码在本仓库完全开源（GNU AGPL-3.0）、**零第三方 SDK、零广告、零数据上报**。部分品牌手机（尤其是华为／鸿蒙手机管家内置的腾讯启发式引擎）在安装或体检时可能弹出中风险提示，原因如下：
-> 1. **未上架官方应用市场**：独立个人签名发行的安装包不在手机厂商白名单内；
-> 2. **内置应用内更新功能**：为了支持在 App 内一键下载新版并直接拉起系统安装（无需跳转浏览器），应用声明了 `REQUEST_INSTALL_PACKAGES` 权限，安全引擎会将未上架应用中的“自行下载并安装 APK”特征启发式归类为通用灰色标签（`a.gray.*`）。
->
-> **处理方式**：可在手机 **手机管家 → 病毒查杀／风险管控中心 → 声屿** 中选择**信任此应用／解除管控**；如不放心，也可以直接拉取本仓库源码自行在本地编译安装。
+> **本应用绝非病毒或恶意软件**，全部源码在本仓库完全开源（GNU AGPL-3.0）、**零第三方 SDK、零广告、零数据上报**，且从 `v0.9.6` 起已彻底移除 `REQUEST_INSTALL_PACKAGES` 权限（仅保留基础网络与媒体播放权限）。部分品牌手机因安装包采用个人独立签名、未上架官方应用市场，仍可能弹出常规外部来源提示，可在系统提示中确认信任，或直接拉取本仓库源码自行在本地编译安装。
 
 ---
 

@@ -1596,9 +1596,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showUpdateSheet(UpdateChecker.Release release) {
-        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
         showSheet("发现新版本 v" + release.versionName(), (dialog, content) -> {
-            dialog.setOnDismissListener(d -> cancelled.set(true));
             content.addView(label("当前版本 v" + installedVersionName(), 13, muted, false));
             gap(content, 12);
             String notes = release.notes().isEmpty() ? "包含播放稳定性优化与体验改进，建议更新。" : release.notes();
@@ -1607,104 +1605,29 @@ public final class MainActivity extends Activity {
             noteView.setPadding(dp(14), dp(12), dp(14), dp(12));
             noteView.setBackground(shape(panelMuted, 14));
             content.addView(noteView, matchWrap());
-
-            LinearLayout progressBox = column();
-            progressBox.setVisibility(View.GONE);
-            TextView progressLabel = label("准备下载…", 13, muted, false);
-            progressBox.addView(progressLabel, matchWrap());
-            gap(progressBox, 8);
-            ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            bar.setMax(100);
-            bar.setProgressTintList(ColorStateList.valueOf(accent));
-            bar.setProgressBackgroundTintList(ColorStateList.valueOf(panelMuted));
-            progressBox.addView(bar, sized(-1, 8));
-            gap(content, 12);
-            content.addView(progressBox, matchWrap());
-            gap(content, 16);
+            gap(content, 18);
 
             LinearLayout actions = row();
             TextView later = label("暂不更新", 14, muted, true);
             later.setGravity(Gravity.CENTER);
             later.setBackground(outline(surface, 14, line));
+            later.setOnClickListener(v -> {
+                getPreferences(MODE_PRIVATE).edit().putString(SKIPPED_UPDATE_KEY, release.versionName()).apply();
+                dialog.dismiss();
+            });
             LinearLayout.LayoutParams laterLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
             laterLp.rightMargin = dp(10);
             actions.addView(later, laterLp);
 
-            TextView download = label("立即下载更新", 14, onAccent, true);
+            TextView download = label("前往下载更新", 14, onAccent, true);
             download.setGravity(Gravity.CENTER);
             download.setBackground(shape(accent, 14));
-            LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(0, dp(46), 1.35f);
-            actions.addView(download, dlLp);
-            content.addView(actions, matchWrap());
-
-            boolean[] downloading = {false};
-            later.setOnClickListener(v -> {
-                if (downloading[0]) {
-                    cancelled.set(true);
-                    dialog.dismiss();
-                    return;
-                }
-                getPreferences(MODE_PRIVATE).edit().putString(SKIPPED_UPDATE_KEY, release.versionName()).apply();
-                dialog.dismiss();
-            });
-
             download.setOnClickListener(v -> {
-                if (downloading[0]) return;
-                String targetUrl = release.downloadUrl();
-                if (targetUrl == null || !targetUrl.endsWith(".apk")) {
-                    dialog.dismiss();
-                    openExternalUrl(release.bestUrl());
-                    return;
-                }
-                downloading[0] = true;
-                cancelled.set(false);
-                later.setText("取消下载");
-                download.setText("下载中…");
-                download.setAlpha(0.65f);
-                progressBox.setVisibility(View.VISIBLE);
-                bar.setIndeterminate(true);
-                progressLabel.setText("正在连接下载服务器…");
-
-                java.io.File outFile = new java.io.File(new java.io.File(getCacheDir(), "updates"),
-                        "shengyu-" + release.versionName() + ".apk");
-                tasks.execute(() -> {
-                    try {
-                        java.io.File apk = UpdateChecker.downloadApk(targetUrl, outFile, cancelled, (done, total) ->
-                                runOnUiThread(() -> {
-                                    if (isDestroyed() || isFinishing() || cancelled.get()) return;
-                                    if (total > 0) {
-                                        int pct = (int) Math.min(100, done * 100L / total);
-                                        bar.setIndeterminate(false);
-                                        bar.setProgress(pct);
-                                        progressLabel.setText(String.format(java.util.Locale.US,
-                                                "正在下载 %.1f KB / %.1f KB (%d%%)",
-                                                done / 1024f, total / 1024f, pct));
-                                    } else {
-                                        bar.setIndeterminate(true);
-                                        progressLabel.setText(String.format(java.util.Locale.US,
-                                                "正在下载 %.1f KB…", done / 1024f));
-                                    }
-                                }));
-                        runOnUiThread(() -> {
-                            downloading[0] = false;
-                            if (isDestroyed() || isFinishing() || cancelled.get()) return;
-                            dialog.dismiss();
-                            installDownloadedApk(apk);
-                        });
-                    } catch (Exception failed) {
-                        runOnUiThread(() -> {
-                            downloading[0] = false;
-                            if (isDestroyed() || isFinishing() || cancelled.get()) return;
-                            bar.setIndeterminate(false);
-                            bar.setProgress(0);
-                            progressLabel.setText("下载失败：" + (failed.getMessage() == null ? "网络异常" : failed.getMessage()));
-                            later.setText("关闭");
-                            download.setAlpha(1f);
-                            download.setText("重试下载");
-                        });
-                    }
-                });
+                dialog.dismiss();
+                openExternalUrl(release.bestUrl());
             });
+            actions.addView(download, new LinearLayout.LayoutParams(0, dp(46), 1.35f));
+            content.addView(actions, matchWrap());
         });
     }
 
@@ -1713,27 +1636,6 @@ public final class MainActivity extends Activity {
             startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
         } catch (Exception ignored) {
             Toast.makeText(this, "无法打开浏览器，请访问 GitHub 下载最新版", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void installDownloadedApk(java.io.File apkFile) {
-        if (!getPackageManager().canRequestPackageInstalls()) {
-            Toast.makeText(this, "请先允许「声屿」安装更新包，授权后再次点击即可安装", Toast.LENGTH_LONG).show();
-            try {
-                Intent allow = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        android.net.Uri.parse("package:" + getPackageName()));
-                startActivity(allow);
-            } catch (Exception ignored) {}
-            return;
-        }
-        try {
-            android.net.Uri uri = UpdateApkProvider.uriFor(this, apkFile);
-            Intent install = new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, UpdateApkProvider.APK_MIME)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(install);
-        } catch (Exception failed) {
-            Toast.makeText(this, "无法拉起系统安装器，请重试", Toast.LENGTH_LONG).show();
         }
     }
 

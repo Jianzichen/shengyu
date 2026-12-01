@@ -6,11 +6,11 @@
 
 A native Android music player crafted for login-free multi-platform listening, instant source fallback, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-0.9.5-D95338?style=flat-square)](releases/shengyu-0.9.5-release.apk)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.5-release.apk)
+[![Version](https://img.shields.io/badge/Version-0.9.6-D95338?style=flat-square)](releases/shengyu-0.9.6-release.apk)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](releases/shengyu-0.9.6-release.apk)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v0.9.5)](releases/shengyu-0.9.5-release.apk)
+[Download Latest Release APK (v0.9.6)](releases/shengyu-0.9.6-release.apk)
 
 </div>
 
@@ -54,16 +54,12 @@ A native Android music player crafted for login-free multi-platform listening, i
 
 Install directly on Android 8.0+ devices (`com.shengyu.music`):
 
-- **[shengyu-0.9.5-release.apk](releases/shengyu-0.9.5-release.apk)** (`v0.9.5` · `versionCode 45`)
+- **[shengyu-0.9.6-release.apk](releases/shengyu-0.9.6-release.apk)** (`v0.9.6` · `versionCode 46`)
 
 > [!IMPORTANT]
-> **False-Positive Security Warnings on Some Devices (e.g., `a.gray.BulimiaTGen.f`)**
+> **About Sideload / Security Notices on Some Devices**
 >
-> **Shengyu is NOT a virus or malware.** It is 100% open-source under GNU AGPL-3.0 with **zero third-party SDKs, zero ads, and zero telemetry**. Some OEM security scanners (notably Huawei / HarmonyOS Phone Manager's built-in Tencent heuristic engine) may display a medium-risk / unwanted-app alert during installation or scanning for two reasons:
-> 1. **Sideloaded Distribution**: The APK is signed with an independent release key and is not distributed through vendor app stores;
-> 2. **Built-In In-App Updater**: To let users download new releases and launch the Android installer directly inside the app without switching to a browser, the app declares `REQUEST_INSTALL_PACKAGES`. Heuristic scanners generically flag this "self-downloading APK" pattern on sideloaded apps under the `a.gray.*` (grayware) label.
->
-> **What to do**: You can safely mark Shengyu as trusted in **Phone Manager → Virus Scan / Risk Management**, or inspect the source code and compile the APK yourself from this repository.
+> **Shengyu is NOT a virus or malware.** It is 100% open-source under GNU AGPL-3.0 with **zero third-party SDKs, zero ads, and zero telemetry**, and starting with `v0.9.6` the `REQUEST_INSTALL_PACKAGES` permission has been completely removed (leaving only standard network and media-playback permissions). Because the APK is signed with an independent release key outside vendor app stores, some OEM installers may still display a standard external-source notice. You can safely proceed or compile the APK yourself from this repository.
 
 ---
 
