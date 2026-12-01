@@ -47,9 +47,9 @@ import java.util.function.Consumer;
 public final class PlaybackService extends Service {
     private static final String PLAYBACK_CHANNEL = "playback_media_v2";
     private static final int NOTIFICATION = 42;
-    private static final String ACTION_PREV = "com.shengyu.music.action.PREV";
-    private static final String ACTION_TOGGLE = "com.shengyu.music.action.TOGGLE";
-    private static final String ACTION_NEXT = "com.shengyu.music.action.NEXT";
+    private static final String ACTION_PREV = "app.shengyu.music.action.PREV";
+    private static final String ACTION_TOGGLE = "app.shengyu.music.action.TOGGLE";
+    private static final String ACTION_NEXT = "app.shengyu.music.action.NEXT";
     private static final long LOCAL_PREPARE_TIMEOUT_MS = 8_000L;
     private static final long LOCAL_LOSSLESS_PREPARE_TIMEOUT_MS = 10_000L;
     private static final long MEDIA_ACTIONS = PlaybackState.ACTION_PLAY

@@ -1,7 +1,7 @@
 {
-  "versionCode": 46,
-  "versionName": "0.9.6",
-  "notes": "1. 移除 REQUEST_INSTALL_PACKAGES 权限及应用内安装器以彻底消除华为/鸿蒙安全误报，保留应用内新版本提醒并改由浏览器安全下载\n2. 完整保留歌词无跳动切换与后台音量键控 Sonos 修复",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.6-release.apk",
+  "versionCode": 47,
+  "versionName": "0.9.7",
+  "notes": "1. 切换纯净新包名 app.shengyu.music 与全新正式签名证书（仅保留 8 项基础网络与媒体权限，零敏感权限）\n2. 完整保留同步歌词无跳动切换、Sonos 占用提示、后台音量键控 Sonos 及分机型后台播放指南",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/raw/main/releases/shengyu-0.9.7-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu"
 }
