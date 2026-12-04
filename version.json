@@ -1,7 +1,7 @@
 {
-  "versionCode": 47,
-  "versionName": "0.9.7",
-  "notes": "1. 切换纯净新包名 app.shengyu.music 与全新正式签名证书（仅保留 8 项基础网络与媒体权限，零敏感权限）\n2. 完整保留同步歌词无跳动切换、Sonos 占用提示、后台音量键控 Sonos 及分机型后台播放指南",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-0.9.7-release.apk",
+  "versionCode": 50,
+  "versionName": "1.0.0",
+  "notes": "1. 洛雪自定义音源升级为原生 QuickJS-NG 引擎，新增本地 .js 导入、一键更新与测速诊断，修复多步异步与外语双语歌名跨平台换源\n2. 新增定时关闭（含 15/30/60 分钟专属表盘图标、呼吸倒计时动效及 DLNA 投放自动停止）、最近播放（搜索页带最新封面）与下一首无缝预热\n3. 新增滑动定位歌词、双语翻译歌词自动补充、外部歌单链接一键导入（网易云/QQ/酷我）、歌手详情面板及抖音热歌榜\n4. 新增边听边存磁盘 LRU 缓存、Wi-Fi/流量分档音质策略，以及「DLNA 音乐投放」多设备保存与房间音量记忆",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-1.0.0-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu/releases/latest"
 }

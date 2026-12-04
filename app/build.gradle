@@ -10,8 +10,16 @@ android {
         applicationId 'app.shengyu.music'
         minSdk 26
         targetSdk 35
-        versionCode 47
-        versionName '0.9.7'
+        versionCode 50
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
     }
 
     compileOptions {
@@ -25,6 +33,7 @@ android {
 }
 
 dependencies {
+    implementation 'wang.harlon.quickjs:wrapper-android:3.2.3'
     testImplementation 'junit:junit:4.13.2'
     testImplementation('org.robolectric:robolectric:4.14.1') {
         exclude group: 'org.robolectric', module: 'nativeruntime-dist-compat'

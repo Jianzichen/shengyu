@@ -15,6 +15,7 @@ import android.view.ViewConfiguration;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.LongConsumer;
 
 /**
  * Smooth auto-scrolling synchronized lyrics view.
@@ -27,13 +28,22 @@ final class LyricsView extends View {
     private final TextPaint mainPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint transPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint emptyPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint guideLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint guideTimePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint guideBtnPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint guideIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path playTriPath = new android.graphics.Path();
     private final List<StaticLayout> mainLayouts = new ArrayList<>();
     private final List<StaticLayout> transLayouts = new ArrayList<>();
     private final List<Float> lineCenters = new ArrayList<>();
+    private final List<Float> lineHeights = new ArrayList<>();
     private final int touchSlop;
 
     private Lyrics.Document document = Lyrics.Document.EMPTY;
     private boolean loading;
+    private boolean showTranslation = true;
+    private long offsetMs;
+    private long lastPositionMs;
     private int activeIndex = -1;
     private int inkColor = Color.BLACK;
     private int mutedColor = Color.GRAY;
@@ -47,17 +57,29 @@ final class LyricsView extends View {
     private float downY;
     private float lastTouchY;
     private long manualScrollUntil;
+    private float seekBtnCx = -1f;
+    private float seekBtnCy = -1f;
+    private float seekBtnHitRadius = 0f;
+    private int dragCenterIndex = -1;
     private Runnable onTap;
+    private LongConsumer onSeek;
 
     LyricsView(Context context) {
         super(context);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         float sp = context.getResources().getDisplayMetrics().scaledDensity;
+        float dp = context.getResources().getDisplayMetrics().density;
         mainPaint.setTextSize(16f * sp);
         transPaint.setTextSize(12.5f * sp);
         emptyPaint.setTextSize(14.5f * sp);
         emptyPaint.setTextAlign(Paint.Align.CENTER);
-        setContentDescription("歌词视图，轻点返回封面");
+        guideLinePaint.setStrokeWidth(1f * dp);
+        guideTimePaint.setTextSize(11f * sp);
+        guideTimePaint.setTextAlign(Paint.Align.LEFT);
+        guideBtnPaint.setStyle(Paint.Style.FILL);
+        guideIconPaint.setStyle(Paint.Style.FILL);
+        guideIconPaint.setColor(Color.WHITE);
+        setContentDescription("歌词视图，滑动定位进度，轻点返回封面");
     }
 
     void setPalette(int ink, int muted, int accent) {
@@ -71,6 +93,37 @@ final class LyricsView extends View {
         this.onTap = listener;
     }
 
+    void setOnSeekListener(LongConsumer listener) {
+        this.onSeek = listener;
+    }
+
+    void setShowTranslation(boolean show) {
+        if (this.showTranslation == show) return;
+        this.showTranslation = show;
+        rebuildLayouts();
+        if (activeIndex >= 0 && activeIndex < lineCenters.size()) {
+            scrollY = lineCenters.get(activeIndex);
+            targetScrollY = scrollY;
+        }
+        invalidate();
+    }
+
+    void setOffsetMs(long offsetMs) {
+        if (this.offsetMs == offsetMs) return;
+        this.offsetMs = offsetMs;
+        if (!document.isEmpty() && document.synced()) {
+            activeIndex = Lyrics.activeIndex(document, lastPositionMs, offsetMs);
+            if (activeIndex >= 0 && activeIndex < lineCenters.size()) {
+                targetScrollY = lineCenters.get(activeIndex);
+            }
+            invalidate();
+        }
+    }
+
+    boolean hasTranslation() {
+        return document != null && document.hasTranslation();
+    }
+
     void setLoading(boolean loading) {
         if (this.loading == loading) return;
         this.loading = loading;
@@ -80,6 +133,7 @@ final class LyricsView extends View {
             mainLayouts.clear();
             transLayouts.clear();
             lineCenters.clear();
+            lineHeights.clear();
             scrollY = 0f;
             targetScrollY = 0f;
         }
@@ -89,7 +143,8 @@ final class LyricsView extends View {
     void setDocument(Lyrics.Document doc, long currentPositionMs) {
         this.loading = false;
         this.document = doc == null ? Lyrics.Document.EMPTY : doc;
-        this.activeIndex = Lyrics.activeIndex(this.document, currentPositionMs);
+        this.lastPositionMs = currentPositionMs;
+        this.activeIndex = Lyrics.activeIndex(this.document, currentPositionMs, offsetMs);
         this.manualScrollUntil = 0L;
         rebuildLayouts();
         if (activeIndex >= 0 && activeIndex < lineCenters.size()) {
@@ -103,8 +158,9 @@ final class LyricsView extends View {
     }
 
     void setPosition(long positionMs) {
+        this.lastPositionMs = positionMs;
         if (document.isEmpty() || !document.synced()) return;
-        int next = Lyrics.activeIndex(document, positionMs);
+        int next = Lyrics.activeIndex(document, positionMs, offsetMs);
         if (next != activeIndex) {
             activeIndex = next;
             if (activeIndex >= 0 && activeIndex < lineCenters.size()
@@ -131,6 +187,7 @@ final class LyricsView extends View {
         mainLayouts.clear();
         transLayouts.clear();
         lineCenters.clear();
+        lineHeights.clear();
         maxScrollY = 0f;
         if (document.isEmpty() || layoutWidth <= 0) return;
 
@@ -148,7 +205,7 @@ final class LyricsView extends View {
                     .build();
             mainLayouts.add(main);
             StaticLayout trans = null;
-            if (!line.translation().isEmpty()) {
+            if (showTranslation && !line.translation().isEmpty()) {
                 trans = StaticLayout.Builder.obtain(line.translation(), 0, line.translation().length(), transPaint, contentWidth)
                         .setAlignment(Layout.Alignment.ALIGN_CENTER)
                         .setLineSpacing(2f * dp, 1f)
@@ -157,6 +214,7 @@ final class LyricsView extends View {
             transLayouts.add(trans);
             float blockHeight = main.getHeight() + (trans == null ? 0f : transGap + trans.getHeight());
             lineCenters.add(y + blockHeight * 0.5f);
+            lineHeights.add(blockHeight);
             y += blockHeight + lineGap;
         }
         maxScrollY = Math.max(0f, y - lineGap);
@@ -239,6 +297,46 @@ final class LyricsView extends View {
             }
             canvas.restore();
         }
+
+        // Drag-to-seek center guideline + timestamp + play button
+        boolean showGuide = document.synced() && (dragging || SystemClock.elapsedRealtime() < manualScrollUntil);
+        if (showGuide && !lineCenters.isEmpty()) {
+            dragCenterIndex = findClosestLineIndex(scrollY);
+            if (dragCenterIndex >= 0 && dragCenterIndex < document.lines().size()) {
+                long timeMs = document.lines().get(dragCenterIndex).timeMs();
+                String timeText = formatClock(timeMs);
+                float btnRadius = 15f * dp;
+                seekBtnCx = width - 22f * dp;
+                seekBtnCy = centerY;
+                seekBtnHitRadius = 26f * dp;
+
+                guideTimePaint.setColor(withAlpha(accentColor, 230));
+                float textWidth = guideTimePaint.measureText(timeText);
+                Paint.FontMetrics fm = guideTimePaint.getFontMetrics();
+                canvas.drawText(timeText, 12f * dp, centerY - (fm.ascent + fm.descent) * 0.5f, guideTimePaint);
+
+                guideLinePaint.setColor(withAlpha(accentColor, 90));
+                float lineStart = 18f * dp + textWidth;
+                float lineEnd = seekBtnCx - btnRadius - 8f * dp;
+                if (lineEnd > lineStart) {
+                    canvas.drawLine(lineStart, centerY, lineEnd, centerY, guideLinePaint);
+                }
+
+                guideBtnPaint.setColor(accentColor);
+                canvas.drawCircle(seekBtnCx, seekBtnCy, btnRadius, guideBtnPaint);
+                float triR = 5.5f * dp;
+                playTriPath.reset();
+                playTriPath.moveTo(seekBtnCx - triR * 0.55f, seekBtnCy - triR * 0.9f);
+                playTriPath.lineTo(seekBtnCx + triR * 0.95f, seekBtnCy);
+                playTriPath.lineTo(seekBtnCx - triR * 0.55f, seekBtnCy + triR * 0.9f);
+                playTriPath.close();
+                canvas.drawPath(playTriPath, guideIconPaint);
+            }
+        } else {
+            seekBtnCx = -1f;
+            seekBtnCy = -1f;
+            dragCenterIndex = -1;
+        }
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -268,7 +366,18 @@ final class LyricsView extends View {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 if (!dragging) {
                     performClick();
-                    if (onTap != null) onTap.run();
+                    boolean hitSeekBtn = seekBtnCx >= 0f && dragCenterIndex >= 0
+                            && dragCenterIndex < document.lines().size()
+                            && Math.hypot(event.getX() - seekBtnCx, event.getY() - seekBtnCy) <= seekBtnHitRadius;
+                    if (hitSeekBtn && onSeek != null && document.synced()) {
+                        long targetMs = Math.max(0L, document.lines().get(dragCenterIndex).timeMs() - offsetMs);
+                        manualScrollUntil = 0L;
+                        seekBtnCx = -1f;
+                        onSeek.accept(targetMs);
+                        invalidate();
+                    } else if (onTap != null) {
+                        onTap.run();
+                    }
                 } else {
                     dragging = false;
                     manualScrollUntil = SystemClock.elapsedRealtime() + MANUAL_SCROLL_HOLD_MS;
@@ -285,6 +394,25 @@ final class LyricsView extends View {
                 return super.onTouchEvent(event);
             }
         }
+    }
+
+    private int findClosestLineIndex(float currentScrollY) {
+        if (lineCenters.isEmpty()) return -1;
+        int best = 0;
+        float bestDist = Math.abs(lineCenters.get(0) - currentScrollY);
+        for (int i = 1; i < lineCenters.size(); i++) {
+            float d = Math.abs(lineCenters.get(i) - currentScrollY);
+            if (d < bestDist) {
+                bestDist = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private static String formatClock(long ms) {
+        long sec = Math.max(0L, ms / 1000L);
+        return String.format(java.util.Locale.ROOT, "%02d:%02d", sec / 60L, sec % 60L);
     }
 
     @Override public boolean performClick() {

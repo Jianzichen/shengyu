@@ -6,12 +6,12 @@
 
 A native Android music player crafted for login-free multi-platform listening, instant source fallback, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-0.9.7-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-1.0.0-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v0.9.7)](https://github.com/Jianzichen/shengyu/releases/latest)
+[Download Latest Release APK (v1.0.0)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 
@@ -55,12 +55,12 @@ A native Android music player crafted for login-free multi-platform listening, i
 
 Install directly on Android 8.0+ devices (`app.shengyu.music`):
 
-- **[Download Latest Release on GitHub Releases (v0.9.7)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v0.9.7` · `versionCode 47`)
+- **[Download Latest Release on GitHub Releases (v1.0.0)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v1.0.0` · `versionCode 50`)
 
 > [!IMPORTANT]
 > **About Sideload / Security Notices on Some Devices**
 >
-> **Shengyu is NOT a virus or malware.** It is 100% open-source under GNU AGPL-3.0 with **zero third-party SDKs, zero ads, and zero telemetry**, and starting with `v0.9.6` the `REQUEST_INSTALL_PACKAGES` permission has been completely removed (leaving only standard network and media-playback permissions). Because the APK is signed with an independent release key outside vendor app stores, some OEM installers may still display a standard external-source notice. You can safely proceed or compile the APK yourself from this repository.
+> **Shengyu is NOT a virus or malware.** It is 100% open-source under GNU AGPL-3.0 with **zero ads and zero telemetry**, requesting only standard network and media-playback permissions. Because the APK is distributed outside vendor app stores as a multi-platform music aggregator, some OEM installers (e.g., Huawei HarmonyOS) may show a risk notice; you can tap **Understand Risks → Install Anyway** or compile the APK yourself from this repository.
 
 ---
 

@@ -72,6 +72,10 @@ final class Renderer {
         return device;
     }
 
+    static Device connectDlna(URI location) throws Exception {
+        return describe(location);
+    }
+
     static List<Device> discover(Context context) throws IOException {
         WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
         WifiManager.MulticastLock lock = wifi == null ? null : wifi.createMulticastLock("Tinghe-SSDP");

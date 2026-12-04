@@ -24,10 +24,12 @@ final class Charts {
 
     static final List<Platform> PLATFORMS = Arrays.asList(
             new Platform(NETEASE, Arrays.asList(new Chart(NETEASE, "热歌榜", "3778678"),
-                    new Chart(NETEASE, "飙升榜", "19723756"), new Chart(NETEASE, "新歌榜", "3779629"))),
+                    new Chart(NETEASE, "飙升榜", "19723756"), new Chart(NETEASE, "新歌榜", "3779629"),
+                    new Chart(NETEASE, "抖音排行榜", "2250011882"))),
             new Platform(QQ, Arrays.asList(new Chart(QQ, "热歌榜", "26"), new Chart(QQ, "飙升榜", "62"),
                     new Chart(QQ, "新歌榜", "27"))),
-            new Platform(KUWO, Arrays.asList(new Chart(KUWO, "热歌榜", "16"), new Chart(KUWO, "飙升榜", "93"))),
+            new Platform(KUWO, Arrays.asList(new Chart(KUWO, "热歌榜", "16"), new Chart(KUWO, "飙升榜", "93"),
+                    new Chart(KUWO, "抖音热歌榜", "158"))),
             new Platform(KUGOU, Arrays.asList(new Chart(KUGOU, "TOP500", "8888"), new Chart(KUGOU, "飙升榜", "6666"),
                     new Chart(KUGOU, "新歌榜", "74534"))));
 

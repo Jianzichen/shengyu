@@ -86,9 +86,9 @@ final class Catalog {
     }
 
     enum Quality {
-        BEST, SONOS, SONOS_STANDARD, COMPATIBLE;
+        BEST, SONOS, SONOS_STANDARD, COMPATIBLE, STANDARD;
 
-        boolean wantsFlac() { return this != COMPATIBLE; }
+        boolean wantsFlac() { return this != COMPATIBLE && this != STANDARD; }
         boolean wantsHighFlac() { return this == BEST || this == SONOS; }
 
         Media check(Media candidate) throws IOException {
@@ -102,7 +102,7 @@ final class Catalog {
                 }
                 return new Media(candidate.track(), candidate.address(), candidate.type(), candidate.rate(), info);
             }
-            if (this == SONOS_STANDARD || (this == COMPATIBLE && candidate.lossless())
+            if (this == SONOS_STANDARD || ((this == COMPATIBLE || this == STANDARD) && candidate.lossless())
                     || (this != BEST && !candidate.lossless() && candidate.rate() > 320)) {
                 throw new IOException("音频规格超出当前播放档位");
             }

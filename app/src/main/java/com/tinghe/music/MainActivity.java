@@ -102,6 +102,8 @@ public final class MainActivity extends Activity {
     private static final String DAY_PACK_KEY = "dayPack";
     private static final String SONOS_ADDRESS_KEY = "sonosAddress";
     private static final String SONOS_ID_KEY = "sonosId";
+    private static final String SAVED_DLNA_KEY = "savedDlnaDevices";
+    private record SavedDlna(String id, String name, String model, URI location) {}
     private static final String SKIPPED_UPDATE_KEY = "skippedUpdateVersion";
     private static final int CHART_PREVIEW_SIZE = 10;
     private static final int GRID_PREVIEW_SIZE = 6;
@@ -248,6 +250,8 @@ public final class MainActivity extends Activity {
     private UpdateChecker.Release availableUpdate;
     private boolean checkingUpdate;
     private Renderer.Device savedSonos;
+    private final List<SavedDlna> savedDlnaList = new ArrayList<>();
+    private final Map<String, Renderer.Device> resolvedDlna = new HashMap<>();
     private boolean checkingSonos;
     private String sonosStatus = "";
     private final Map<String, String> deviceOccupancy = new HashMap<>();
@@ -259,7 +263,21 @@ public final class MainActivity extends Activity {
     private View playerLyricsContainer;
     private TextView playerLyricsTitle;
     private TextView playerLyricsArtist;
+    private static final int REQ_PICK_LX_JS = 4102;
     private LyricsView playerLyricsView;
+    private TextView playerLyricsOffsetLabel;
+    private TextView playerLyricsTransToggle;
+    private TextView playerSleepPill;
+    private android.animation.ObjectAnimator sleepPulseAnimator;
+    private final Runnable sleepCountdownTick = new Runnable() {
+        @Override public void run() {
+            syncSleepPill();
+            if (playback != null && playback.sleepRemainingMs() > 0 && playerSleepPill != null && page == Page.PLAYER) {
+                hudHandler.postDelayed(this, 1_000L);
+            }
+        }
+    };
+    private boolean lyricsShowTranslation = true;
     private boolean playerLyricsMode;
     private String lyricsTrackKey = "";
     private String prefetchedLyricsKey = "";
@@ -966,6 +984,39 @@ public final class MainActivity extends Activity {
                 body.addView(label("免登录聚合搜索歌曲、歌手与平台歌单。", 14, muted, false));
                 gap(body, 18);
             }
+            List<Catalog.Song> recent = playback == null || playback.history() == null
+                    ? Collections.emptyList() : playback.history().all();
+            LinearLayout recentCard = row();
+            recentCard.setGravity(Gravity.CENTER_VERTICAL);
+            recentCard.setPadding(dp(12), dp(10), dp(14), dp(10));
+            recentCard.setBackground(outline(surface, 16, line));
+            FrameLayout recentCover = new FrameLayout(this);
+            recentCover.setBackground(shape(panelMuted, 12));
+            recentCover.setClipToOutline(true);
+            Glyph recentFallback = new Glyph("note", muted);
+            recentFallback.setGlyphSize(20);
+            recentCover.addView(recentFallback, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+            ImageView recentImg = new ImageView(this);
+            recentImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            recentCover.addView(recentImg, new FrameLayout.LayoutParams(-1, -1));
+            if (!recent.isEmpty()) {
+                setArtwork(recentImg, CoverArt.Thumbnail.forSong(recent.get(0).first()));
+            }
+            recentCard.addView(recentCover, sized(48, 48));
+            LinearLayout recentInfo = column();
+            recentInfo.setPadding(dp(12), 0, dp(8), 0);
+            recentInfo.addView(single("最近播放", 15, ink, true));
+            gap(recentInfo, 3);
+            String recentSub = recent.isEmpty()
+                    ? "播放过的歌曲会自动记录在这里"
+                    : recent.get(0).first().title() + " · 共 " + recent.size() + " 首";
+            recentInfo.addView(single(recentSub, 12, muted, false));
+            recentCard.addView(recentInfo, weight());
+            recentCard.addView(new Glyph("forward", muted), sized(24, 24));
+            recentCard.setOnClickListener(v -> showRecentHistorySheet());
+            body.addView(recentCard, matchWrap());
+            gap(body, 20);
+
             body.addView(label("快捷发现", 15, ink, true));
             gap(body, 10);
             ensureHotSearchTerms();
@@ -1432,12 +1483,35 @@ public final class MainActivity extends Activity {
         gap(body, 22);
         body.addView(label("投放", 13, muted, true));
         gap(body, 9);
-        String address = sonosAddress == null ? "未配置 · 自动查找音响"
-                : sonosAddress.getHost() + ":" + sonosAddress.getPort();
-        LinearLayout sonos = sheetRow("cast", "Sonos DLNA 地址", address, false, this::showSonosSetup);
+        String dlnaSummary;
+        if (savedDlnaList.isEmpty()) {
+            dlnaSummary = "未保存设备 · 自动查找局域网 DLNA 设备";
+        } else {
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < Math.min(savedDlnaList.size(), 2); i++) names.add(savedDlnaList.get(i).name());
+            String joined = String.join("、", names) + (savedDlnaList.size() > 2 ? " 等" : "");
+            dlnaSummary = "已保存 " + savedDlnaList.size() + " 台 · " + joined;
+        }
+        LinearLayout sonos = sheetRow("cast", "DLNA 音乐投放", dlnaSummary, false, this::showSonosSetup);
         sonos.setBackground(outline(surface, 16, line));
         sonos.addView(new Glyph("forward", muted), sized(34, 42));
         body.addView(sonos, matchWrap());
+
+        gap(body, 20);
+        body.addView(label("播放与缓存", 13, muted, true));
+        gap(body, 9);
+        LinearLayout qualityRow = sheetRow("wave", "音质与流量策略",
+                QualityPreferences.summary(this), false, this::showQualitySettingsSheet);
+        qualityRow.setBackground(outline(surface, 16, line));
+        qualityRow.addView(new Glyph("forward", muted), sized(34, 42));
+        body.addView(qualityRow, matchWrap());
+        gap(body, 9);
+        String cacheSummary = "已用 " + AudioDiskCache.formatBytes(AudioDiskCache.usedBytes(this))
+                + " · 上限 " + AudioDiskCache.limitLabel(AudioDiskCache.limitMb(this));
+        LinearLayout cacheRow = sheetRow("folder", "边听边存缓存", cacheSummary, false, this::showCacheSettingsSheet);
+        cacheRow.setBackground(outline(surface, 16, line));
+        cacheRow.addView(new Glyph("forward", muted), sized(34, 42));
+        body.addView(cacheRow, matchWrap());
 
         gap(body, 20);
         body.addView(label("音源扩展", 13, muted, true));
@@ -1720,15 +1794,103 @@ public final class MainActivity extends Activity {
 
     private void loadSonosAddress() {
         var preferences = getPreferences(MODE_PRIVATE);
+        savedDlnaList.clear();
+        String rawList = preferences.getString(SAVED_DLNA_KEY, "");
+        if (!rawList.isEmpty()) {
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(rawList);
+                for (int i = 0; i < arr.length(); i++) {
+                    org.json.JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    String loc = o.optString("location");
+                    if (loc.isEmpty()) continue;
+                    try {
+                        savedDlnaList.add(new SavedDlna(
+                                o.optString("id"),
+                                o.optString("name", "DLNA 设备"),
+                                o.optString("model", ""),
+                                URI.create(loc)));
+                    } catch (IllegalArgumentException ignored) {}
+                }
+            } catch (org.json.JSONException ignored) {}
+        }
         String address = preferences.getString(SONOS_ADDRESS_KEY, "");
         sonosId = preferences.getString(SONOS_ID_KEY, "");
-        if (address.isEmpty() || sonosId.isEmpty()) return;
-        try { sonosAddress = Renderer.sonosAddress(address); }
-        catch (IllegalArgumentException ignored) { /* An invalid saved address leaves discovery enabled. */ }
+        if (!address.isEmpty() && !sonosId.isEmpty()) {
+            try {
+                sonosAddress = Renderer.sonosAddress(address);
+                if (savedDlnaList.isEmpty()) {
+                    savedDlnaList.add(new SavedDlna(sonosId, "Sonos 音响", "Sonos", sonosAddress));
+                    persistDlnaList();
+                }
+            } catch (IllegalArgumentException ignored) {}
+        }
+    }
+
+    private void persistDlnaList() {
+        org.json.JSONArray arr = new org.json.JSONArray();
+        try {
+            for (SavedDlna d : savedDlnaList) {
+                arr.put(new org.json.JSONObject()
+                        .put("id", d.id())
+                        .put("name", d.name())
+                        .put("model", d.model())
+                        .put("location", d.location().toString()));
+            }
+        } catch (org.json.JSONException ignored) {}
+        var editor = getPreferences(MODE_PRIVATE).edit();
+        editor.putString(SAVED_DLNA_KEY, arr.toString());
+        if (savedDlnaList.isEmpty()) {
+            sonosAddress = null;
+            sonosId = "";
+            savedSonos = null;
+            editor.remove(SONOS_ADDRESS_KEY).remove(SONOS_ID_KEY);
+        } else {
+            SavedDlna first = savedDlnaList.get(0);
+            sonosAddress = first.location();
+            sonosId = first.id();
+            editor.putString(SONOS_ADDRESS_KEY, sonosAddress.toString()).putString(SONOS_ID_KEY, sonosId);
+        }
+        editor.apply();
+    }
+
+    private static String savedDlnaKey(SavedDlna d) {
+        return !d.id().isEmpty() ? d.id() : d.location().toString();
+    }
+
+    private boolean isDlnaSaved(Renderer.Device device) {
+        for (SavedDlna s : savedDlnaList) {
+            if ((!s.id().isEmpty() && s.id().equals(device.id())) || s.location().equals(device.location())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void toggleSaveDlnaDevice(Renderer.Device device) {
+        for (int i = 0; i < savedDlnaList.size(); i++) {
+            SavedDlna s = savedDlnaList.get(i);
+            if ((!s.id().isEmpty() && s.id().equals(device.id())) || s.location().equals(device.location())) {
+                savedDlnaList.remove(i);
+                resolvedDlna.remove(savedDlnaKey(s));
+                persistDlnaList();
+                Toast.makeText(this, "已移除「" + device.name() + "」", Toast.LENGTH_SHORT).show();
+                renderSonosSetup();
+                if (page == Page.APPEARANCE) render();
+                return;
+            }
+        }
+        SavedDlna entry = new SavedDlna(device.id(), device.name(), device.model(), device.location());
+        savedDlnaList.add(entry);
+        resolvedDlna.put(savedDlnaKey(entry), device);
+        persistDlnaList();
+        Toast.makeText(this, "已保存 DLNA 设备「" + device.name() + "」", Toast.LENGTH_SHORT).show();
+        renderSonosSetup();
+        if (page == Page.APPEARANCE) render();
     }
 
     private void showSonosSetup() {
-        showSheet("选择 Sonos 音响", (dialog, content) -> sonosRows = content);
+        showSheet("DLNA 音乐投放", (dialog, content) -> sonosRows = content);
         if (scanning) renderSonosSetup();
         else scanOutputs();
     }
@@ -1738,42 +1900,84 @@ public final class MainActivity extends Activity {
         Dialog dialog = sheet;
         if (content == null || dialog == null) return;
         content.removeAllViews();
+
+        if (!savedDlnaList.isEmpty()) {
+            content.addView(label("已保存设备（" + savedDlnaList.size() + " 台，点击可移除）", 12, muted, true), matchWrap());
+            gap(content, 8);
+            for (int i = 0; i < savedDlnaList.size(); i++) {
+                SavedDlna saved = savedDlnaList.get(i);
+                String host = saved.location().getHost() + (saved.location().getPort() > 0 ? ":" + saved.location().getPort() : "");
+                String sub = (saved.model().isEmpty() ? "DLNA 设备" : saved.model()) + " · " + host;
+                LinearLayout card = sheetRow("cast", saved.name(), sub, false, () -> {
+                    savedDlnaList.remove(saved);
+                    resolvedDlna.remove(savedDlnaKey(saved));
+                    persistDlnaList();
+                    Toast.makeText(this, "已移除「" + saved.name() + "」", Toast.LENGTH_SHORT).show();
+                    renderSonosSetup();
+                    if (page == Page.APPEARANCE) render();
+                });
+                card.setBackground(outline(surface, 14, line));
+                card.addView(new Glyph("check", accent), sized(28, 28));
+                content.addView(card, matchWrap());
+                if (i + 1 < savedDlnaList.size()) gap(content, 8);
+            }
+            gap(content, 14);
+        }
+
         if (scanning) {
-            TextView status = label("正在查找同一 Wi-Fi 下的 Sonos…", 14, muted, false);
+            content.addView(label("局域网发现的 DLNA 设备", 12, muted, true), matchWrap());
+            gap(content, 6);
+            TextView status = label("正在查找同一 Wi-Fi 下的 DLNA 设备…", 14, muted, false);
             status.setGravity(Gravity.CENTER_VERTICAL);
             status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             content.addView(status, sized(-1, 48));
             return;
         }
 
-        boolean found = false;
+        List<Renderer.Device> unsaved = new ArrayList<>();
         for (Renderer.Device device : outputs) {
-            if (!device.sonos()) continue;
-            found = true;
-            boolean checked = device.id().equals(sonosId) && device.location().equals(sonosAddress);
-            String detail = checked ? "已保存" : device.model();
-            content.addView(sheetRow("cast", device.name(), detail, checked,
-                    () -> finishSonosSetup(dialog, device)), matchWrap());
+            if (!isDlnaSaved(device)) unsaved.add(device);
         }
-        if (!found) {
-            content.addView(label("未找到 Sonos 音响。确认手机和音响连接到同一 Wi-Fi。", 14, muted, false), matchWrap());
+        if (!unsaved.isEmpty()) {
+            content.addView(label("局域网发现的新设备（点击保存）", 12, muted, true), matchWrap());
+            gap(content, 8);
+            for (int i = 0; i < unsaved.size(); i++) {
+                Renderer.Device device = unsaved.get(i);
+                String host = device.location().getHost();
+                String detail = "点击保存 · " + (device.model().isEmpty() ? host : device.model());
+                LinearLayout card = sheetRow("cast", device.name(), detail, false,
+                        () -> toggleSaveDlnaDevice(device));
+                card.setBackground(outline(panelMuted, 14, line));
+                content.addView(card, matchWrap());
+                if (i + 1 < unsaved.size()) gap(content, 8);
+            }
+            gap(content, 10);
+        } else if (outputs.isEmpty() && savedDlnaList.isEmpty()) {
+            content.addView(label("未发现 DLNA 设备，请确认手机与设备在同一 Wi-Fi。", 14, muted, false), matchWrap());
             gap(content, 8);
         }
-        content.addView(sheetRow("edit", "手动输入 IP", found ? "适用于未列出的音响" : "",
+        gap(content, 6);
+        content.addView(sheetRow("edit", "手动添加设备 IP", "支持局域网内的 DLNA 音响或电视",
                 false, this::editSonos), matchWrap());
         content.addView(sheetRow("search", "重新查找", "", false, this::scanOutputs), matchWrap());
-        if (sonosAddress != null) {
-            content.addView(sheetRow("close", "清除已配置地址", "", false,
-                    () -> finishSonosSetup(dialog, null)), matchWrap());
+        if (!savedDlnaList.isEmpty()) {
+            content.addView(sheetRow("close", "清空全部已保存设备", "", false, () -> {
+                savedDlnaList.clear();
+                resolvedDlna.clear();
+                persistDlnaList();
+                Toast.makeText(this, "已清空保存的 DLNA 设备", Toast.LENGTH_SHORT).show();
+                renderSonosSetup();
+                if (page == Page.APPEARANCE) render();
+            }), matchWrap());
         }
     }
 
     private void editSonos() {
-        showSheet("手动输入 Sonos IP", (dialog, content) -> {
-            content.addView(label("输入 Sonos 的局域网 IP。默认端口为 1400。", 14, muted, false));
+        showSheet("手动添加 DLNA 设备", (dialog, content) -> {
+            content.addView(label("输入局域网 IP、IP:端口 或完整描述地址。", 14, muted, false));
             gap(content, 10);
             EditText address = new EditText(this);
-            address.setHint("例如 192.168.1.20");
+            address.setHint("例如 192.168.1.20 或 192.168.1.30:49152/description.xml");
             address.setSingleLine(true);
             address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
             address.setImeOptions(EditorInfo.IME_ACTION_DONE);
@@ -1781,10 +1985,6 @@ public final class MainActivity extends Activity {
             address.setHintTextColor(muted);
             address.setPadding(dp(12), 0, dp(12), 0);
             address.setBackground(outline(panelMuted, 12, line));
-            if (sonosAddress != null) {
-                address.setText(sonosAddress.toString());
-                address.setSelection(address.length());
-            }
             content.addView(address, sized(-1, 52));
             gap(content, 10);
             TextView status = label("", 14, muted, false);
@@ -1811,45 +2011,32 @@ public final class MainActivity extends Activity {
             return;
         }
         input.setEnabled(false);
-        status.setText("正在连接 Sonos…");
+        status.setText("正在连接 DLNA 设备…");
         status.setVisibility(View.VISIBLE);
         tasks.execute(() -> {
-            Renderer.Device device = lookupSonos(address);
+            Renderer.Device device = lookupDlna(address);
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing() || !dialog.isShowing()) return;
                 input.setEnabled(true);
                 if (device == null) {
-                    status.setText("无法连接 Sonos。请检查地址和 Wi-Fi。");
+                    status.setText("无法连接该 DLNA 设备，请检查地址与 Wi-Fi。");
                     return;
                 }
-                finishSonosSetup(dialog, device);
+                if (!isDlnaSaved(device)) {
+                    SavedDlna entry = new SavedDlna(device.id(), device.name(), device.model(), device.location());
+                    savedDlnaList.add(entry);
+                    resolvedDlna.put(savedDlnaKey(entry), device);
+                    persistDlnaList();
+                }
+                dialog.dismiss();
+                if (page == Page.APPEARANCE) render();
+                Toast.makeText(this, "已保存 DLNA 设备「" + device.name() + "」", Toast.LENGTH_SHORT).show();
             });
         });
     }
 
-    private void finishSonosSetup(Dialog dialog, Renderer.Device device) {
-        persistSonos(device);
-        dialog.dismiss();
-        render();
-        if (device != null) {
-            Toast.makeText(this, getString(R.string.sonos_saved, device.name()), Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void persistSonos(Renderer.Device device) {
-        savedSonos = device;
-        sonosAddress = device == null ? null : device.location();
-        sonosId = device == null ? "" : device.id();
-        checkingSonos = false;
-        sonosStatus = "";
-        var editor = getPreferences(MODE_PRIVATE).edit();
-        if (device == null) editor.remove(SONOS_ADDRESS_KEY).remove(SONOS_ID_KEY);
-        else editor.putString(SONOS_ADDRESS_KEY, sonosAddress.toString()).putString(SONOS_ID_KEY, sonosId);
-        editor.apply();
-    }
-
-    private Renderer.Device lookupSonos(URI address) {
-        try { return Renderer.connectSonos(address); }
+    private Renderer.Device lookupDlna(URI address) {
+        try { return Renderer.connectDlna(address); }
         catch (Exception unavailable) { return null; }
     }
 
@@ -1870,7 +2057,18 @@ public final class MainActivity extends Activity {
                     boolean canMoveDown = i + 1 < installed.size();
                     content.addView(sheetRow("wave", source.name(), summary, false,
                             () -> showSheet(source.name(), (details, actions) -> {
-                                actions.addView(label(URI.create(source.url()).getHost(), 13, muted, false), matchWrap());
+                                String hostLabel = LxSources.isLocal(source) ? "本地导入脚本" : URI.create(source.url()).getHost();
+                                actions.addView(label(hostLabel, 13, muted, false), matchWrap());
+                                actions.addView(sheetRow("sliders", "测速与诊断", "验证初始化与实际取流耗时", false, () -> {
+                                    details.dismiss();
+                                    diagnoseLxSource(source);
+                                }), matchWrap());
+                                if (!LxSources.isLocal(source)) {
+                                    actions.addView(sheetRow("refresh", "更新远程脚本", "重新下载并验证最新版本", false, () -> {
+                                        details.dismiss();
+                                        updateLxSource(source);
+                                    }), matchWrap());
+                                }
                                 if (canMoveUp) actions.addView(sheetRow("chevron-up", "上移", "", false,
                                         () -> moveLxSource(source, -1)), matchWrap());
                                 if (canMoveDown) actions.addView(sheetRow("chevron-down", "下移", "", false,
@@ -1885,10 +2083,161 @@ public final class MainActivity extends Activity {
                 }
             }
             gap(content, 12);
+            LinearLayout btnRow = row();
             TextView add = pill("添加洛雪音源", this::addLxSource);
             add.setTextColor(onAccent);
             add.setBackground(ripple(accent, 12));
-            content.addView(add, sized(-1, 48));
+            btnRow.addView(add, new LinearLayout.LayoutParams(0, dp(46), 1));
+            btnRow.addView(new View(this), sized(10, 1));
+            TextView local = pill("本地 .js 导入", this::pickLocalLxScript);
+            local.setTextColor(accent);
+            local.setBackground(ripple(soft, 12));
+            btnRow.addView(local, new LinearLayout.LayoutParams(0, dp(46), 1));
+            content.addView(btnRow, matchWrap());
+        });
+    }
+
+    private void pickLocalLxScript() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQ_PICK_LX_JS);
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_LX_JS && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            android.net.Uri uri = data.getData();
+            Toast.makeText(this, "正在导入并验证本地脚本…", Toast.LENGTH_SHORT).show();
+            tasks.execute(() -> {
+                try {
+                    String fileName = queryDisplayName(uri);
+                    String baseName = fileName.replaceFirst("(?i)\\.js$", "").trim();
+                    if (baseName.isEmpty()) baseName = "本地洛雪源";
+                    String script;
+                    try (var in = getContentResolver().openInputStream(uri)) {
+                        if (in == null) throw new java.io.IOException("无法读取所选文件");
+                        script = Catalog.read(in, 1024 * 1024);
+                    }
+                    LxSources.Source installed = lxSources.installLocal(baseName, script);
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        Toast.makeText(this, "已导入本地音源「" + installed.name() + "」", Toast.LENGTH_SHORT).show();
+                        if (page == Page.APPEARANCE) render();
+                        else if (tab == Tab.DISCOVER) refreshBrowse();
+                        showSourceManager();
+                    });
+                } catch (Throwable err) {
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        String msg = err.getMessage();
+                        Toast.makeText(this, msg == null || msg.isEmpty() ? "本地脚本导入失败" : msg, Toast.LENGTH_LONG).show();
+                    });
+                }
+            });
+        }
+    }
+
+    private String queryDisplayName(android.net.Uri uri) {
+        try (var cursor = getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                String n = cursor.getString(0);
+                if (n != null && !n.trim().isEmpty()) return n.trim();
+            }
+        } catch (Exception ignored) {}
+        String last = uri.getLastPathSegment();
+        return last == null ? "本地音源.js" : last;
+    }
+
+    private void updateLxSource(LxSources.Source source) {
+        Toast.makeText(this, "正在更新「" + source.name() + "」…", Toast.LENGTH_SHORT).show();
+        tasks.execute(() -> {
+            try {
+                lxSources.updateRemote(source);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    Toast.makeText(this, "「" + source.name() + "」已更新到最新脚本", Toast.LENGTH_SHORT).show();
+                    showSourceManager();
+                });
+            } catch (Throwable err) {
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    String msg = err.getMessage();
+                    Toast.makeText(this, "更新失败：" + (msg == null || msg.isEmpty() ? err.getClass().getSimpleName() : msg), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void diagnoseLxSource(LxSources.Source source) {
+        showSheet("诊断：" + source.name(), (dialog, content) -> {
+            TextView reportView = label("正在初始化并测试取流，请稍候…", 14, muted, false);
+            content.addView(reportView, matchWrap());
+            tasks.execute(() -> {
+                String report = lxSources.diagnose(source);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    reportView.setText(report);
+                    reportView.setTextColor(ink);
+                });
+            });
+        });
+    }
+
+    private void showQualitySettingsSheet() {
+        showSheet("音质与流量策略", (dialog, content) -> {
+            content.addView(label("Wi-Fi 下默认音质", 13, muted, true), matchWrap());
+            gap(content, 6);
+            QualityPreferences.Level curWifi = QualityPreferences.wifiLevel(this);
+            for (QualityPreferences.Level level : QualityPreferences.Level.values()) {
+                content.addView(sheetRow("wave", level.label, "", level == curWifi, () -> {
+                    QualityPreferences.setWifiLevel(this, level);
+                    dialog.dismiss();
+                    if (page == Page.APPEARANCE) render();
+                }), matchWrap());
+            }
+            gap(content, 12);
+            content.addView(label("移动网络下默认音质", 13, muted, true), matchWrap());
+            gap(content, 6);
+            QualityPreferences.Level curCell = QualityPreferences.cellularLevel(this);
+            for (QualityPreferences.Level level : QualityPreferences.Level.values()) {
+                content.addView(sheetRow("wave", level.label, "", level == curCell, () -> {
+                    QualityPreferences.setCellularLevel(this, level);
+                    dialog.dismiss();
+                    if (page == Page.APPEARANCE) render();
+                }), matchWrap());
+            }
+        });
+    }
+
+    private void showCacheSettingsSheet() {
+        showSheet("边听边存缓存", (dialog, content) -> {
+            long used = AudioDiskCache.usedBytes(this);
+            int current = AudioDiskCache.limitMb(this);
+            content.addView(label("当前已缓存：" + AudioDiskCache.formatBytes(used)
+                    + "（重播已缓存歌曲免流量秒开）", 13, muted, false), matchWrap());
+            gap(content, 10);
+            for (int mb : AudioDiskCache.LIMIT_OPTIONS_MB) {
+                content.addView(sheetRow("folder", AudioDiskCache.limitLabel(mb), "", mb == current, () -> {
+                    AudioDiskCache.setLimitMb(this, mb);
+                    dialog.dismiss();
+                    if (page == Page.APPEARANCE) render();
+                }), matchWrap());
+            }
+            gap(content, 12);
+            TextView clearBtn = pill("一键清理音频缓存", () -> {
+                AudioDiskCache.clear(this);
+                Toast.makeText(this, "已清理音频缓存", Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+                if (page == Page.APPEARANCE) render();
+            });
+            clearBtn.setTextColor(dangerColor);
+            clearBtn.setBackground(ripple(soft, 12));
+            content.addView(clearBtn, sized(-1, 46));
         });
     }
 
@@ -1967,8 +2316,8 @@ public final class MainActivity extends Activity {
                     try { added = lxSources.install(title, url); }
                     catch (java.io.IOException error) {
                         failure = error.getMessage();
-                    } catch (Exception error) {
-                        failure = "脚本格式不受支持";
+                    } catch (Throwable error) {
+                        failure = "脚本运行失败：" + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
                     }
                     LxSources.Source installed = added;
                     String message = failure == null ? "无法读取洛雪脚本" : failure;
@@ -2723,11 +3072,19 @@ public final class MainActivity extends Activity {
         }
         setPrimaryHeader("歌单");
 
-        // Section 1: Self-created playlists with persistent "+ 新建歌单" pill
+        // Section 1: Self-created playlists with persistent "+ 新建歌单" & "导入链接" pills
         List<PlaylistLibrary.Playlist> owned = library.all();
         LinearLayout ownedHead = row();
         ownedHead.setGravity(Gravity.CENTER_VERTICAL);
         ownedHead.addView(label("我创建的（" + owned.size() + "）", 14, muted, true), weight());
+        TextView importPill = single("导入链接", 12, ink, true);
+        importPill.setGravity(Gravity.CENTER);
+        importPill.setPadding(dp(10), dp(6), dp(10), dp(6));
+        importPill.setBackground(outline(surface, 99, line));
+        importPill.setOnClickListener(v -> showImportPlaylistSheet());
+        LinearLayout.LayoutParams importLp = sized(-2, 32);
+        importLp.rightMargin = dp(8);
+        ownedHead.addView(importPill, importLp);
         TextView createPill = single("＋ 新建歌单", 12, accent, true);
         createPill.setGravity(Gravity.CENTER);
         createPill.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -3291,39 +3648,36 @@ public final class MainActivity extends Activity {
     }
 
     private void showOutputs() {
-        if (sonosAddress != null) connectSavedSonos();
-        if (savedSonos != null) probeDeviceOccupancy(savedSonos);
+        connectSavedDlnaDevices();
+        for (Renderer.Device d : resolvedDlna.values()) probeDeviceOccupancy(d);
         for (Renderer.Device d : outputs) probeDeviceOccupancy(d);
         showSheet("播放设备", (dialog, content) -> {
             outputRows = content;
             renderOutputs();
         });
-        if (sonosAddress == null && (!scanComplete || SystemClock.elapsedRealtime() - scannedAt >= 30_000)) {
+        if (!scanComplete || SystemClock.elapsedRealtime() - scannedAt >= 30_000) {
             scanOutputs();
         }
     }
 
-    private void connectSavedSonos() {
-        if (sonosAddress == null || checkingSonos) return;
-        URI address = sonosAddress;
+    private void connectSavedDlnaDevices() {
+        if (savedDlnaList.isEmpty() || checkingSonos) return;
+        List<SavedDlna> snapshot = new ArrayList<>(savedDlnaList);
         checkingSonos = true;
         renderOutputs();
         tasks.execute(() -> {
-            Renderer.Device device = lookupSonos(address);
+            Map<String, Renderer.Device> connected = new HashMap<>();
+            for (SavedDlna item : snapshot) {
+                Renderer.Device device = lookupDlna(item.location());
+                if (device != null) connected.put(savedDlnaKey(item), device);
+            }
             runOnUiThread(() -> {
-                if (isDestroyed() || isFinishing() || !checkingSonos || !address.equals(sonosAddress)) return;
+                if (isDestroyed() || isFinishing()) return;
                 checkingSonos = false;
-                if (device == null) {
-                    savedSonos = null;
-                    sonosStatus = "音响未响应，点此重试";
-                } else if (!sonosId.equals(device.id())) {
-                    savedSonos = null;
-                    sonosStatus = "此地址的音响已更换，请在设置重新验证";
-                } else {
-                    savedSonos = device;
-                    sonosStatus = "";
-                    probeDeviceOccupancy(device);
-                }
+                resolvedDlna.clear();
+                resolvedDlna.putAll(connected);
+                savedSonos = connected.values().stream().findFirst().orElse(null);
+                for (Renderer.Device d : connected.values()) probeDeviceOccupancy(d);
                 renderOutputs();
             });
         });
@@ -3382,27 +3736,48 @@ public final class MainActivity extends Activity {
         outputRows.removeAllViews();
         Renderer.Device selected = now == null ? null : now.output();
         outputRows.addView(sheetRow("device", "本机", "在手机上播放", selected == null, () -> chooseOutput(null)), matchWrap());
-        if (savedSonos != null) {
-            String busy = deviceOccupancy.getOrDefault(deviceKey(savedSonos), "");
-            String sub = busy.isEmpty()
-                    ? "已配置地址 · " + sonosAddress.getHost()
-                    : "已占用 · " + busy + "（点击可接管）";
-            outputRows.addView(sheetRow("cast", savedSonos.name(), sub,
-                    sameDevice(savedSonos, selected), () -> chooseOutput(savedSonos)), matchWrap());
-        } else if (sonosAddress != null) {
-            String detail = checkingSonos ? "正在连接 " + sonosAddress.getHost() + "…" : sonosStatus;
-            outputRows.addView(sheetRow("cast", "已配置的 Sonos", detail,
-                    false, this::connectSavedSonos), matchWrap());
+        java.util.Set<String> shownKeys = new java.util.HashSet<>();
+        for (SavedDlna saved : savedDlnaList) {
+            String key = savedDlnaKey(saved);
+            Renderer.Device live = resolvedDlna.get(key);
+            if (live == null) {
+                for (Renderer.Device d : outputs) {
+                    if ((!saved.id().isEmpty() && saved.id().equals(d.id())) || saved.location().equals(d.location())) {
+                        live = d;
+                        break;
+                    }
+                }
+            }
+            if (live != null) {
+                shownKeys.add(deviceKey(live));
+                String busy = deviceOccupancy.getOrDefault(deviceKey(live), "");
+                int lastVol = playback == null ? -1 : playback.rememberedVolume(live);
+                String volHint = lastVol >= 0 ? " · 上次音量 " + lastVol + "%" : "";
+                String sub = busy.isEmpty()
+                        ? "已保存 · " + live.location().getHost() + volHint
+                        : "已占用 · " + busy + "（点击可接管）";
+                Renderer.Device target = live;
+                outputRows.addView(sheetRow("cast", live.name(), sub,
+                        sameDevice(live, selected), () -> chooseOutput(target)), matchWrap());
+            } else {
+                String detail = checkingSonos ? "正在连接 " + saved.location().getHost() + "…" : "设备离线，点此重试";
+                outputRows.addView(sheetRow("cast", saved.name(), detail,
+                        false, this::connectSavedDlnaDevices), matchWrap());
+            }
         }
-        if (selected != null && !sameDevice(savedSonos, selected)
+        if (selected != null && !shownKeys.contains(deviceKey(selected))
                 && outputs.stream().noneMatch(device -> sameDevice(device, selected))) {
+            shownKeys.add(deviceKey(selected));
             outputRows.addView(sheetRow("cast", selected.name(), "局域网音响", true, () -> chooseOutput(selected)), matchWrap());
         }
         for (Renderer.Device device : outputs) {
-            if (sameDevice(device, savedSonos)) continue;
+            if (shownKeys.contains(deviceKey(device))) continue;
+            shownKeys.add(deviceKey(device));
             boolean checked = sameDevice(device, selected);
             String busy = deviceOccupancy.getOrDefault(deviceKey(device), "");
-            String sub = busy.isEmpty() ? device.model() : "已占用 · " + busy;
+            int lastVol = playback == null ? -1 : playback.rememberedVolume(device);
+            String volHint = lastVol >= 0 ? " · 上次音量 " + lastVol + "%" : "";
+            String sub = busy.isEmpty() ? device.model() + volHint : "已占用 · " + busy;
             outputRows.addView(sheetRow("cast", device.name(), sub, checked, () -> chooseOutput(device)), matchWrap());
         }
         castVolume = null;
@@ -3590,13 +3965,17 @@ public final class MainActivity extends Activity {
 
         playerLyricsView = new LyricsView(this);
         playerLyricsView.setPalette(ink, muted, accent);
+        playerLyricsView.setShowTranslation(lyricsShowTranslation);
         playerLyricsView.setOnTapListener(() -> setPlayerLyricsMode(false, true));
+        playerLyricsView.setOnSeekListener(targetMs -> {
+            if (playback != null) playback.seek(targetMs);
+        });
 
         LinearLayout lyricsBox = column();
         lyricsBox.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout lyricsHeader = column();
         lyricsHeader.setGravity(Gravity.CENTER_HORIZONTAL);
-        lyricsHeader.setPadding(dp(8), dp(2), dp(8), dp(10));
+        lyricsHeader.setPadding(dp(8), dp(2), dp(8), dp(8));
         playerLyricsTitle = label("", compact ? 18 : 20, ink, true);
         playerLyricsTitle.setGravity(Gravity.CENTER);
         playerLyricsTitle.setMaxLines(2);
@@ -3636,6 +4015,11 @@ public final class MainActivity extends Activity {
         songInfo.addView(playerTitle, matchWrap());
         gap(songInfo, 4);
         playerArtist = single("", 14, muted, false);
+        playerArtist.setOnClickListener(v -> {
+            if (now != null && now.track() != null && !now.track().artist().isEmpty()) {
+                showArtistSheet(now.track().artist());
+            }
+        });
         songInfo.addView(playerArtist, matchWrap());
         identity.addView(songInfo, weight());
         Glyph add = icon("add-list", "添加到我的歌单", ink, () -> {
@@ -3791,11 +4175,21 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams centerBounds = new FrameLayout.LayoutParams(-2, dp(34), Gravity.CENTER);
         header.addView(playerOutputPill, centerBounds);
 
-        FrameLayout.LayoutParams srcBounds = new FrameLayout.LayoutParams(dp(48), dp(48),
-                Gravity.END | Gravity.CENTER_VERTICAL);
-        srcBounds.setMarginEnd(dp(14));
+        LinearLayout rightGroup = row();
+        rightGroup.setGravity(Gravity.CENTER_VERTICAL);
+        playerSleepPill = single("定时", 11, muted, true);
+        playerSleepPill.setGravity(Gravity.CENTER);
+        playerSleepPill.setPadding(dp(9), dp(5), dp(9), dp(5));
+        playerSleepPill.setBackground(outline(surface, 99, line));
+        playerSleepPill.setOnClickListener(v -> showSleepTimerSheet());
+        syncSleepPill();
+        rightGroup.addView(playerSleepPill, sized(-2, 28));
         playerCast = icon("sliders", "切换音源", ink, this::showTrackSources);
-        header.addView(playerCast, srcBounds);
+        rightGroup.addView(playerCast, sized(44, 48));
+        FrameLayout.LayoutParams srcBounds = new FrameLayout.LayoutParams(-2, dp(48),
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        srcBounds.setMarginEnd(dp(12));
+        header.addView(rightGroup, srcBounds);
     }
 
     private void showTrackSources() {
@@ -3822,6 +4216,289 @@ public final class MainActivity extends Activity {
                 dialog.dismiss();
                 showSourceManager();
             }), matchWrap());
+        });
+    }
+
+    private void showSleepTimerSheet() {
+        if (playback == null) return;
+        long rem = playback.sleepRemainingMs();
+        boolean afterCurrent = playback.sleepAfterCurrent();
+        showSheet("定时关闭", (dialog, content) -> {
+            if (rem > 0) {
+                long mins = Math.max(1L, (rem + 59_999L) / 60_000L);
+                content.addView(label("当前定时：剩余约 " + mins + " 分钟", 13, accent, true), matchWrap());
+                gap(content, 8);
+            } else if (afterCurrent) {
+                content.addView(label("当前定时：播完本曲后自动停止", 13, accent, true), matchWrap());
+                gap(content, 8);
+            }
+            for (int mins : new int[]{15, 30, 60}) {
+                content.addView(sheetRow("clock-" + mins, mins + " 分钟后停止", "", false, () -> {
+                    playback.setSleepTimerMinutes(mins);
+                    syncSleepPill();
+                    Toast.makeText(this, "已设置 " + mins + " 分钟后停止播放", Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                }), matchWrap());
+            }
+            content.addView(sheetRow("note", "播完当前歌曲后停止", "", afterCurrent, () -> {
+                playback.setSleepAfterCurrentTrack();
+                syncSleepPill();
+                Toast.makeText(this, "将在本曲播完后停止播放", Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+            }), matchWrap());
+            if (rem > 0 || afterCurrent) {
+                gap(content, 6);
+                content.addView(sheetRow("close", "关闭定时", "", false, () -> {
+                    playback.cancelSleepTimer();
+                    syncSleepPill();
+                    Toast.makeText(this, "已关闭定时停止", Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                }), matchWrap());
+            }
+        });
+    }
+
+    private void syncSleepPill() {
+        if (playerSleepPill == null || playback == null) return;
+        long rem = playback.sleepRemainingMs();
+        boolean active = playback.sleepAfterCurrent() || rem > 0;
+        if (playback.sleepAfterCurrent()) {
+            setTextIfChanged(playerSleepPill, "本曲后停");
+            playerSleepPill.setTextColor(onAccent);
+            playerSleepPill.setBackground(shape(accent, 99));
+            hudHandler.removeCallbacks(sleepCountdownTick);
+        } else if (rem > 0) {
+            long totalSec = (rem + 999L) / 1_000L;
+            long mm = totalSec / 60L;
+            long ss = totalSec % 60L;
+            setTextIfChanged(playerSleepPill, String.format(Locale.ROOT, "%02d:%02d", mm, ss));
+            playerSleepPill.setTextColor(onAccent);
+            playerSleepPill.setBackground(shape(accent, 99));
+            hudHandler.removeCallbacks(sleepCountdownTick);
+            hudHandler.postDelayed(sleepCountdownTick, 1_000L);
+        } else {
+            setTextIfChanged(playerSleepPill, "定时");
+            playerSleepPill.setTextColor(muted);
+            playerSleepPill.setBackground(outline(surface, 99, line));
+            hudHandler.removeCallbacks(sleepCountdownTick);
+        }
+        if (active) {
+            if (sleepPulseAnimator == null || sleepPulseAnimator.getTarget() != playerSleepPill) {
+                if (sleepPulseAnimator != null) sleepPulseAnimator.cancel();
+                sleepPulseAnimator = android.animation.ObjectAnimator.ofFloat(playerSleepPill, View.ALPHA, 1f, 0.65f);
+                sleepPulseAnimator.setDuration(900L);
+                sleepPulseAnimator.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+                sleepPulseAnimator.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                sleepPulseAnimator.start();
+            } else if (!sleepPulseAnimator.isRunning()) {
+                sleepPulseAnimator.start();
+            }
+        } else {
+            if (sleepPulseAnimator != null) {
+                sleepPulseAnimator.cancel();
+                sleepPulseAnimator = null;
+            }
+            playerSleepPill.setAlpha(1f);
+        }
+    }
+
+    private long savedLyricsOffset(String key) {
+        if (key == null || key.isEmpty()) return 0L;
+        return getSharedPreferences("lyrics_offset", MODE_PRIVATE).getLong(key, 0L);
+    }
+
+    private void adjustLyricsOffset(long deltaMs) {
+        if (lyricsTrackKey == null || lyricsTrackKey.isEmpty() || playerLyricsView == null) return;
+        long next = Math.max(-15_000L, Math.min(15_000L, savedLyricsOffset(lyricsTrackKey) + deltaMs));
+        getSharedPreferences("lyrics_offset", MODE_PRIVATE).edit().putLong(lyricsTrackKey, next).apply();
+        playerLyricsView.setOffsetMs(next);
+        syncLyricsToolbar();
+    }
+
+    private void resetLyricsOffset() {
+        if (lyricsTrackKey == null || lyricsTrackKey.isEmpty() || playerLyricsView == null) return;
+        getSharedPreferences("lyrics_offset", MODE_PRIVATE).edit().remove(lyricsTrackKey).apply();
+        playerLyricsView.setOffsetMs(0L);
+        syncLyricsToolbar();
+    }
+
+    private void syncLyricsToolbar() {
+        if (playerLyricsOffsetLabel != null) {
+            long off = savedLyricsOffset(lyricsTrackKey);
+            String label = off == 0L ? "0.0s" : String.format(Locale.ROOT, "%+.1fs", off / 1000.0);
+            setTextIfChanged(playerLyricsOffsetLabel, label);
+            playerLyricsOffsetLabel.setTextColor(off == 0L ? muted : accent);
+        }
+        if (playerLyricsTransToggle != null) {
+            boolean hasTrans = playerLyricsView != null && playerLyricsView.hasTranslation();
+            playerLyricsTransToggle.setVisibility(hasTrans ? View.VISIBLE : View.GONE);
+            playerLyricsTransToggle.setTextColor(lyricsShowTranslation ? accent : muted);
+            playerLyricsTransToggle.setBackground(lyricsShowTranslation ? shape(soft, 99) : outline(surface, 99, line));
+        }
+    }
+
+    private void showRecentHistorySheet() {
+        List<Catalog.Song> recent = playback == null || playback.history() == null
+                ? Collections.emptyList() : playback.history().all();
+        showSheet("最近播放（" + recent.size() + "）", (dialog, content) -> {
+            if (recent.isEmpty()) {
+                content.addView(label("还没有播放记录，去发现页听几首歌吧。", 14, muted, false), matchWrap());
+                return;
+            }
+            LinearLayout topActions = row();
+            TextView playAll = pill("播放全部", () -> {
+                dialog.dismiss();
+                play(recent, 0, PlaybackOrder.Mode.SEQUENTIAL);
+            });
+            playAll.setTextColor(onAccent);
+            playAll.setBackground(ripple(accent, 12));
+            topActions.addView(playAll, new LinearLayout.LayoutParams(0, dp(42), 1));
+            topActions.addView(new View(this), sized(10, 1));
+            TextView clearBtn = pill("清空记录", () -> {
+                if (playback != null && playback.history() != null) playback.history().clear();
+                dialog.dismiss();
+                if (tab == Tab.PLAYLISTS) render();
+                Toast.makeText(this, "已清空最近播放", Toast.LENGTH_SHORT).show();
+            });
+            clearBtn.setTextColor(muted);
+            clearBtn.setBackground(outline(surface, 12, line));
+            topActions.addView(clearBtn, new LinearLayout.LayoutParams(0, dp(42), 1));
+            content.addView(topActions, matchWrap());
+            gap(content, 10);
+            int limit = Math.min(recent.size(), 50);
+            for (int i = 0; i < limit; i++) {
+                final int idx = i;
+                Catalog.Track t = recent.get(i).first();
+                content.addView(sheetRow("note", t.title(), t.artist() + " · " + t.source(), false, () -> {
+                    dialog.dismiss();
+                    play(recent, idx, PlaybackOrder.Mode.SEQUENTIAL);
+                }), matchWrap());
+            }
+        });
+    }
+
+    private void showImportPlaylistSheet() {
+        showSheet("外部歌单链接导入", (dialog, content) -> {
+            content.addView(label("支持粘贴网易云、QQ 音乐或酷我歌单分享链接（含短链）", 13, muted, false), matchWrap());
+            gap(content, 10);
+            LinearLayout fieldRow = row();
+            EditText input = sourceField("粘贴歌单链接或分享文案…", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            fieldRow.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1));
+            TextView paste = pill("粘贴", () -> pasteSourceAddress(input));
+            paste.setTextColor(accent);
+            paste.setBackground(ripple(soft, 12));
+            LinearLayout.LayoutParams pasteLp = sized(58, 48);
+            pasteLp.leftMargin = dp(8);
+            fieldRow.addView(paste, pasteLp);
+            content.addView(fieldRow, matchWrap());
+            gap(content, 10);
+            TextView status = label("", 13, muted, false);
+            status.setVisibility(View.GONE);
+            content.addView(status, matchWrap());
+            gap(content, 12);
+            TextView submit = pill("解析并导入为本地歌单", null);
+            submit.setTextColor(onAccent);
+            submit.setBackground(ripple(accent, 12));
+            submit.setOnClickListener(v -> {
+                String raw = input.getText().toString().trim();
+                if (raw.isEmpty()) {
+                    input.setError("请先粘贴歌单链接");
+                    return;
+                }
+                submit.setEnabled(false);
+                status.setText("正在解析歌单曲目…");
+                status.setVisibility(View.VISIBLE);
+                tasks.execute(() -> {
+                    try {
+                        RemotePlaylists.ImportedPlaylist imported = RemotePlaylists.importByLink(raw);
+                        runOnUiThread(() -> {
+                            if (isDestroyed() || isFinishing()) return;
+                            PlaylistLibrary.Playlist created = library.create(imported.title());
+                            int added = 0;
+                            for (Catalog.Song s : imported.songs()) {
+                                if (library.add(created, s)) added++;
+                            }
+                            dialog.dismiss();
+                            activeList = created;
+                            pageScroll.scrollTo(0, 0);
+                            render();
+                            Toast.makeText(this, "已导入「" + created.name() + "」（" + added + " 首）", Toast.LENGTH_LONG).show();
+                        });
+                    } catch (Throwable err) {
+                        runOnUiThread(() -> {
+                            if (isDestroyed() || isFinishing()) return;
+                            submit.setEnabled(true);
+                            String msg = err.getMessage();
+                            status.setText(msg == null || msg.isEmpty() ? "歌单解析失败" : msg);
+                            status.setTextColor(dangerColor);
+                        });
+                    }
+                });
+            });
+            content.addView(submit, sized(-1, 48));
+        });
+    }
+
+    private void showArtistSheet(String artistName) {
+        if (artistName == null || artistName.trim().isEmpty()) return;
+        String primaryArtist = artistName.split("[/、,;&]+")[0].trim();
+        if (primaryArtist.isEmpty()) primaryArtist = artistName.trim();
+        final String artistQuery = primaryArtist;
+        showSheet("歌手 · " + artistQuery, (dialog, content) -> {
+            TextView status = label("正在聚合全网热门单曲…", 13, muted, false);
+            content.addView(status, matchWrap());
+            tasks.execute(() -> {
+                List<Catalog.Song> results = new ArrayList<>();
+                try {
+                    List<Catalog.Track> merged = new ArrayList<>();
+                    for (String platform : new String[]{ChineseSources.NETEASE, ChineseSources.QQ, ChineseSources.KUWO}) {
+                        try {
+                            Catalog.Page<Catalog.Track> p = ChineseSources.search(platform, artistQuery, 1);
+                            if (p != null) {
+                                for (Catalog.Track t : p.items()) {
+                                    if (t.artist().toLowerCase(Locale.ROOT).contains(artistQuery.toLowerCase(Locale.ROOT))) {
+                                        merged.add(t);
+                                    }
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                    for (Catalog.Track t : merged) {
+                        Catalog.Song candidate = new Catalog.Song(Collections.singletonList(t));
+                        boolean exists = false;
+                        for (Catalog.Song existing : results) {
+                            if (Catalog.sameSong(existing, candidate)) { exists = true; break; }
+                        }
+                        if (!exists) results.add(candidate);
+                    }
+                } catch (Exception ignored) {}
+                List<Catalog.Song> found = results;
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    content.removeAllViews();
+                    if (found.isEmpty()) {
+                        content.addView(label("暂未找到「" + artistQuery + "」的更多单曲", 14, muted, false), matchWrap());
+                        return;
+                    }
+                    TextView playAll = pill("播放全部（" + found.size() + " 首）", () -> {
+                        dialog.dismiss();
+                        play(found, 0, PlaybackOrder.Mode.SEQUENTIAL);
+                    });
+                    playAll.setTextColor(onAccent);
+                    playAll.setBackground(ripple(accent, 12));
+                    content.addView(playAll, sized(-1, 44));
+                    gap(content, 10);
+                    int limit = Math.min(found.size(), 40);
+                    for (int i = 0; i < limit; i++) {
+                        final int idx = i;
+                        Catalog.Track t = found.get(i).first();
+                        content.addView(sheetRow("note", t.title(), t.artist() + " · " + t.source(), false, () -> {
+                            dialog.dismiss();
+                            play(found, idx, PlaybackOrder.Mode.SEQUENTIAL);
+                        }), matchWrap());
+                    }
+                });
+            });
         });
     }
 
@@ -3881,14 +4558,19 @@ public final class MainActivity extends Activity {
         if (cached != null) {
             if (!key.equals(lyricsTrackKey)) {
                 lyricsTrackKey = key;
+                long savedOffset = savedLyricsOffset(key);
+                playerLyricsView.setOffsetMs(savedOffset);
                 playerLyricsView.setDocument(cached, now == null ? 0L : now.position());
+                syncLyricsToolbar();
             }
             return;
         }
         if (key.equals(lyricsTrackKey) && lyricsTask != null && !lyricsTask.isDone()) return;
         lyricsTrackKey = key;
         if (lyricsTask != null) lyricsTask.cancel(true);
+        playerLyricsView.setOffsetMs(savedLyricsOffset(key));
         playerLyricsView.setLoading(true);
+        syncLyricsToolbar();
         lyricsTask = lyricsPool.submit(() -> {
             Lyrics.Document fetched;
             try {
@@ -3900,6 +4582,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing() || !key.equals(lyricsTrackKey) || playerLyricsView == null) return;
                 playerLyricsView.setDocument(doc, now == null ? 0L : now.position());
+                syncLyricsToolbar();
             });
         });
     }
@@ -3927,6 +4610,7 @@ public final class MainActivity extends Activity {
             ensureLyricsLoaded(track);
             if (!dragging) playerLyricsView.setPosition(now.position());
         }
+        syncSleepPill();
         setTextIfChanged(playerTitle, track.title());
         String artistText = track.artist().isEmpty() ? "未知艺人" : track.artist();
         setTextIfChanged(playerArtist, artistText);
@@ -4330,6 +5014,38 @@ public final class MainActivity extends Activity {
                     path.lineTo(12, middle);
                     path.lineTo(18, outer);
                     canvas.drawPath(path, paint);
+                    break;
+                case "clock", "clock-15", "clock-30", "clock-60":
+                    canvas.drawCircle(12, 12, 8.5f, paint);
+                    if (kind.equals("clock-15")) {
+                        // 12 o'clock to 3 o'clock (15 min)
+                        path.moveTo(12, 7.2f);
+                        path.lineTo(12, 12);
+                        path.lineTo(16.8f, 12);
+                        canvas.drawPath(path, paint);
+                    } else if (kind.equals("clock-30")) {
+                        // 12 o'clock to 6 o'clock (30 min)
+                        path.moveTo(12, 7.2f);
+                        path.lineTo(12, 16.8f);
+                        canvas.drawPath(path, paint);
+                        paint.setStyle(Paint.Style.FILL);
+                        canvas.drawCircle(12, 12, 1.3f, paint);
+                        paint.setStyle(Paint.Style.STROKE);
+                    } else if (kind.equals("clock-60")) {
+                        // Full 60-min dial: vertical hand at 12 o'clock + top tick accent
+                        path.moveTo(12, 6.6f);
+                        path.lineTo(12, 12);
+                        canvas.drawPath(path, paint);
+                        paint.setStyle(Paint.Style.FILL);
+                        canvas.drawCircle(12, 12, 1.5f, paint);
+                        canvas.drawCircle(12, 6.2f, 1.0f, paint);
+                        paint.setStyle(Paint.Style.STROKE);
+                    } else {
+                        path.moveTo(12, 7.5f);
+                        path.lineTo(12, 12);
+                        path.lineTo(15.5f, 14);
+                        canvas.drawPath(path, paint);
+                    }
                     break;
                 case "compass":
                     canvas.drawCircle(12, 12, 8.5f, paint);

@@ -183,6 +183,44 @@ public class PlaybackFallbackTest {
                 "first:kuwo:cross", "second:netease:near"), fixture.streamCalls());
     }
 
+    @Test public void matchesBilingualParentheticalTitlesWithoutAcceptingRemixesOrInstrumentals() {
+        var qq = track("연애의 조건 (LOVE OPTIONS) (恋爱的条件)", "BESTie", "restricted:qq:0008rnAh3oSbcW", 194_000);
+        var kuwo = track("연애의 조건 (LOVE OPTIONS)", "BESTie", "kuwo:10647865", 194_000);
+        var kugou = track("연애의 조건", "BESTie (베스티)", "kugou:ccd13609", 194_000);
+        var inst = track("연애의 조건 (LOVE OPTIONS) (INST)", "BESTie", "kuwo:39007138", 192_000);
+        var remix = track("연애의 조건 (LOVE OPTIONS) (孟仔 Remix)", "BESTie", "netease:3418643152", 194_000);
+        var dj = track("연애의 조건 (恋爱的条件) (动感旋律版)", "BESTie", "kuwo:623478290", 194_000);
+
+        assertTrue(PlaybackFallback.matches(qq, kuwo));
+        assertTrue(PlaybackFallback.matches(qq, kugou));
+        assertFalse(PlaybackFallback.matches(qq, inst));
+        assertFalse(PlaybackFallback.matches(qq, remix));
+        assertFalse(PlaybackFallback.matches(qq, dj));
+    }
+
+    @Test public void replaysRememberedCrossDirectRouteWithoutRedoingCrossPlatformSearch() throws Exception {
+        install();
+        var original = track("연애의 조건 (LOVE OPTIONS) (恋爱的条件)", "BESTie", "restricted:qq:0008rnAh3oSbcW", 194_000);
+        var kuwo = track("연애의 조건 (LOVE OPTIONS)", "BESTie", "kuwo:10647865", 194_000);
+        fixture.matches.put(ChineseSources.KUWO, List.of(kuwo));
+        fixture.directDurations.put(kuwo.audio(), 194_000L);
+
+        var firstSession = session(original);
+        var firstHit = fallback.select(firstSession);
+        assertNotNull(firstHit);
+        assertEquals(PlaybackFallback.Tier.OTHER_DIRECT, firstHit.route().tier());
+        assertEquals(kuwo, firstHit.route().target());
+        fallback.succeeded(firstSession, firstHit);
+
+        fixture.calls.clear();
+        fixture.matches.clear();
+        var secondHit = fallback.select(session(original));
+        assertNotNull(secondHit);
+        assertEquals(PlaybackFallback.Tier.OTHER_DIRECT, secondHit.route().tier());
+        assertEquals(kuwo, secondHit.route().target());
+        assertEquals(List.of("direct:kuwo:10647865"), fixture.calls);
+    }
+
     @Test public void multipleCrossPlatformMatchesDoNotStarveTheFirstScriptOfTime() throws Exception {
         install(source("first", "kw", "flac"), source("second", "wy", "flac"), source("third", "wy", "flac"));
         Catalog.Track song = track("Test Song", "Composer", "restricted:kuwo:cross", FULL);

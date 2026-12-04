@@ -75,9 +75,16 @@ public final class PlaybackService extends Service {
     private final ExecutorService selection = Executors.newSingleThreadExecutor();
     private final ExecutorService sources = Executors.newFixedThreadPool(8);
     private final ExecutorService coverLoader = Executors.newSingleThreadExecutor();
+    private final ExecutorService prewarmer = Executors.newSingleThreadExecutor();
     private final PlaybackOrder order = new PlaybackOrder();
     private final Link binder = new Link();
     private final Runnable tick = this::tick;
+    private final Runnable sleepTick = this::onSleepTimerExpired;
+    private PlayHistoryStore historyStore;
+    private SharedPreferences sonosVolumePrefs;
+    private long sleepDeadlineElapsed;
+    private boolean sleepAfterCurrent;
+    private int prewarmedRevision = -1;
     private List<Catalog.Song> queue = Collections.emptyList();
     private Catalog.Track firstChoice;
     private Future<?> selectionTask;
@@ -203,6 +210,8 @@ public final class PlaybackService extends Service {
         noisyRegistered = true;
         registerNetworkMonitor();
         statePrefs = getSharedPreferences("playback_state", MODE_PRIVATE);
+        historyStore = new PlayHistoryStore(getSharedPreferences("play_history", MODE_PRIVATE));
+        sonosVolumePrefs = getSharedPreferences("sonos_volume_memory", MODE_PRIVATE);
         restoreLastSession();
     }
 
@@ -299,6 +308,73 @@ public final class PlaybackService extends Service {
         return activeHit != null && activeHit.media() != null ? activeHit.media().track() : track;
     }
     PlaybackFallback.Health sourceHealth(LxSources.Source source) { return fallback.health(source); }
+    PlayHistoryStore history() { return historyStore; }
+
+    void setSleepTimerMinutes(int minutes) {
+        main.removeCallbacks(sleepTick);
+        sleepAfterCurrent = false;
+        if (minutes <= 0) {
+            sleepDeadlineElapsed = 0L;
+        } else {
+            long delayMs = minutes * 60_000L;
+            sleepDeadlineElapsed = SystemClock.elapsedRealtime() + delayMs;
+            main.postDelayed(sleepTick, delayMs);
+        }
+        publish();
+    }
+
+    void setSleepAfterCurrentTrack() {
+        main.removeCallbacks(sleepTick);
+        sleepDeadlineElapsed = 0L;
+        sleepAfterCurrent = true;
+        publish();
+    }
+
+    void cancelSleepTimer() {
+        main.removeCallbacks(sleepTick);
+        sleepDeadlineElapsed = 0L;
+        sleepAfterCurrent = false;
+        publish();
+    }
+
+    long sleepRemainingMs() {
+        if (sleepDeadlineElapsed <= 0L) return 0L;
+        return Math.max(0L, sleepDeadlineElapsed - SystemClock.elapsedRealtime());
+    }
+
+    boolean sleepAfterCurrent() { return sleepAfterCurrent; }
+
+    private void onSleepTimerExpired() {
+        sleepDeadlineElapsed = 0L;
+        sleepAfterCurrent = false;
+        playWhenReady = false;
+        main.removeCallbacks(tick);
+        if (output != null) {
+            revision++;
+            activeDevice = null;
+            activeUri = null;
+            network.execute(() -> closeRemote(true));
+            setState(PlaybackState.STATE_STOPPED, "定时关闭已到，已停止播放");
+        } else if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
+            pause("定时关闭已到，已暂停播放");
+        } else {
+            publish();
+        }
+    }
+
+    int rememberedVolume(Renderer.Device device) {
+        if (device == null || sonosVolumePrefs == null) return -1;
+        return sonosVolumePrefs.getInt(sonosVolumeKey(device), -1);
+    }
+
+    private void rememberVolume(Renderer.Device device, int vol) {
+        if (device == null || vol < 0 || sonosVolumePrefs == null) return;
+        sonosVolumePrefs.edit().putInt(sonosVolumeKey(device), vol).apply();
+    }
+
+    private static String sonosVolumeKey(Renderer.Device device) {
+        return "vol:" + (device.id() != null && !device.id().isEmpty() ? device.id() : device.transport().toString());
+    }
 
     String replacementSource(Catalog.Song song) {
         if (resolution == null || playingSource.isEmpty()) return "";
@@ -398,6 +474,7 @@ public final class PlaybackService extends Service {
         if (track == null) return;
         resumeOnFocusGain = false;
         if (state == PlaybackState.STATE_ERROR || state == PlaybackState.STATE_STOPPED) {
+            fallback.retryUnavailable(firstChoice == null ? queue.get(index).first() : firstChoice);
             startCurrent(firstChoice, 0, true);
             return;
         }
@@ -530,6 +607,7 @@ public final class PlaybackService extends Service {
                 main.post(() -> {
                     if (revision == currentRevision && selected.equals(output)) {
                         volume = value;
+                        rememberVolume(selected, value);
                         if (remoteVolumeProvider != null) remoteVolumeProvider.setCurrentVolume(value);
                         publish();
                     }
@@ -555,8 +633,8 @@ public final class PlaybackService extends Service {
         track = original;
         playWhenReady = play;
         pendingSeek = from;
-        resolution = fallback.session(original, output != null && output.sonos()
-                ? Catalog.Quality.SONOS : Catalog.Quality.BEST);
+        resolution = fallback.session(original,
+                QualityPreferences.resolveQuality(this, output != null && output.sonos()));
         saveSession(true);
         select("");
     }
@@ -631,6 +709,9 @@ public final class PlaybackService extends Service {
     private void confirmSource(boolean playing) {
         fallback.succeeded(resolution, activeHit);
         playingSource = fallback.sourceName(resolution, activeHit);
+        if (playing && historyStore != null && index >= 0 && index < queue.size()) {
+            historyStore.record(queue.get(index));
+        }
         String platform = fallback.switchedPlatform(activeHit);
         if (playing && !platform.isEmpty() && !activeHit.route().equals(notifiedSwitch)) {
             notifiedSwitch = activeHit.route();
@@ -639,7 +720,16 @@ public final class PlaybackService extends Service {
     }
 
     private void local(int currentRevision, Catalog.Media media) {
+        String cacheKey = resolution == null ? "" : AudioDiskCache.key(resolution.original, resolution.quality);
         sources.execute(() -> {
+            java.io.File cachedFile = AudioDiskCache.lookup(this, cacheKey);
+            if (cachedFile != null) {
+                main.post(() -> {
+                    if (currentRevision != revision || output != null) return;
+                    attachLocalPlayer(currentRevision, media, null, cachedFile);
+                });
+                return;
+            }
             ResilientAudioDataSource probed = null;
             try {
                 probed = ResilientAudioDataSource.open(media.address());
@@ -652,12 +742,13 @@ public final class PlaybackService extends Service {
                     if (dataSource != null) dataSource.close();
                     return;
                 }
-                attachLocalPlayer(currentRevision, media, dataSource);
+                attachLocalPlayer(currentRevision, media, dataSource, null);
             });
         });
     }
 
-    private void attachLocalPlayer(int currentRevision, Catalog.Media media, ResilientAudioDataSource dataSource) {
+    private void attachLocalPlayer(int currentRevision, Catalog.Media media, ResilientAudioDataSource dataSource,
+                                   java.io.File cachedFile) {
         MediaPlayer next = new MediaPlayer();
         player = next;
         localDataSource = dataSource;
@@ -706,7 +797,9 @@ public final class PlaybackService extends Service {
                     }
                 }
             });
-            if (dataSource != null) {
+            if (cachedFile != null) {
+                next.setDataSource(cachedFile.getAbsolutePath());
+            } else if (dataSource != null) {
                 next.setDataSource(dataSource);
             } else {
                 next.setDataSource(this, android.net.Uri.parse(media.address()),
@@ -754,6 +847,10 @@ public final class PlaybackService extends Service {
         lastLocalPosition = position;
         lastLocalAdvanceAt = SystemClock.elapsedRealtime();
         confirmSource(true);
+        if (resolution != null && activeHit != null && activeHit.media() != null) {
+            AudioDiskCache.cacheAsync(this, AudioDiskCache.key(resolution.original, resolution.quality),
+                    activeHit.media().address());
+        }
         setState(PlaybackState.STATE_PLAYING, "");
         schedule(400);
     }
@@ -782,6 +879,7 @@ public final class PlaybackService extends Service {
                     activeDevice = controller;
                     activeUri = address;
                     volume = readyVolume;
+                    if (readyVolume >= 0) rememberVolume(selected, readyVolume);
                     if (remoteVolumeProvider != null && readyVolume >= 0) remoteVolumeProvider.setCurrentVolume(readyVolume);
                     remoteDeadline = SystemClock.elapsedRealtime() + 15_000;
                     if (!playWhenReady) remoteAction(Renderer::pause, "无法暂停投放");
@@ -851,6 +949,7 @@ public final class PlaybackService extends Service {
                 syncWakeLocks(true);
                 saveSession(false);
                 publishProgressOnly();
+                maybePrewarmNext();
                 if (nowMs - lastLocalAdvanceAt > 8_000L) {
                     recoverLocalMidSong();
                     return;
@@ -948,6 +1047,21 @@ public final class PlaybackService extends Service {
     }
 
     private void completed() {
+        if (sleepAfterCurrent) {
+            sleepAfterCurrent = false;
+            sleepDeadlineElapsed = 0L;
+            playWhenReady = false;
+            position = duration;
+            main.removeCallbacks(tick);
+            if (output != null) {
+                revision++;
+                activeDevice = null;
+                activeUri = null;
+                network.execute(() -> closeRemote(true));
+            }
+            setState(PlaybackState.STATE_STOPPED, "定时关闭：本曲已播完");
+            return;
+        }
         int next = order.afterCompletion(index, this::playableAt);
         if (next == index) {
             startCurrent(firstChoice, 0, true);
@@ -984,6 +1098,19 @@ public final class PlaybackService extends Service {
         } else {
             setState(PlaybackState.STATE_ERROR, detail);
         }
+    }
+
+    private void maybePrewarmNext() {
+        if (prewarmedRevision == revision || duration <= 20_000L || position < duration - 15_000L) return;
+        int nextIdx = order.afterCompletion(index, this::playableAt);
+        if (nextIdx < 0 || nextIdx == index || nextIdx >= queue.size()) return;
+        prewarmedRevision = revision;
+        Catalog.Track nextTrack = queue.get(nextIdx).first();
+        Catalog.Quality nextQuality = QualityPreferences.resolveQuality(this, output != null && output.sonos());
+        prewarmer.execute(() -> {
+            fallback.prewarm(nextTrack, nextQuality);
+            Lyrics.fetch(nextTrack);
+        });
     }
 
     private void schedule(long delay) {
@@ -1330,6 +1457,7 @@ public final class PlaybackService extends Service {
         coverRequest = null;
         if (coverTask != null) coverTask.cancel(true);
         coverLoader.shutdownNow();
+        prewarmer.shutdownNow();
         selection.shutdownNow();
         sources.shutdownNow();
         releasePlayer();

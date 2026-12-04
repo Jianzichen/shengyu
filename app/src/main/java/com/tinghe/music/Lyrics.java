@@ -34,6 +34,14 @@ final class Lyrics {
         boolean isEmpty() {
             return lines == null || lines.isEmpty();
         }
+
+        boolean hasTranslation() {
+            if (lines == null) return false;
+            for (Line line : lines) {
+                if (line.translation() != null && !line.translation().isEmpty()) return true;
+            }
+            return false;
+        }
     }
 
     private static final int MAX_CACHE = 40;
@@ -77,6 +85,11 @@ final class Lyrics {
         }
         if (result.isEmpty()) {
             result = fetchByNetEaseSearch(track, durationMs);
+        } else if (!result.hasTranslation() && looksForeign(result)) {
+            Document bilingual = fetchByNetEaseSearch(track, durationMs);
+            if (!bilingual.isEmpty() && bilingual.hasTranslation()) {
+                result = bilingual;
+            }
         }
         if (!result.isEmpty()) {
             synchronized (CACHE) {
@@ -93,14 +106,19 @@ final class Lyrics {
     }
 
     static int activeIndex(Document doc, long positionMs) {
+        return activeIndex(doc, positionMs, 0L);
+    }
+
+    static int activeIndex(Document doc, long positionMs, long offsetMs) {
         if (doc == null || doc.isEmpty() || !doc.synced()) return -1;
+        long effective = Math.max(0L, positionMs + offsetMs);
         List<Line> lines = doc.lines();
         int lo = 0;
         int hi = lines.size() - 1;
         int ans = 0;
         while (lo <= hi) {
             int mid = (lo + hi) >>> 1;
-            if (lines.get(mid).timeMs() <= positionMs + 150L) {
+            if (lines.get(mid).timeMs() <= effective + 150L) {
                 ans = mid;
                 lo = mid + 1;
             } else {
@@ -108,6 +126,29 @@ final class Lyrics {
             }
         }
         return ans;
+    }
+
+    private static boolean looksForeign(Document doc) {
+        if (doc == null || doc.isEmpty()) return false;
+        int foreign = 0;
+        int han = 0;
+        int limit = Math.min(doc.lines().size(), 12);
+        for (int i = 0; i < limit; i++) {
+            String text = doc.lines().get(i).text();
+            for (int j = 0; j < text.length(); j++) {
+                char c = text.charAt(j);
+                Character.UnicodeScript script = Character.UnicodeScript.of(c);
+                if (script == Character.UnicodeScript.HANGUL
+                        || script == Character.UnicodeScript.HIRAGANA
+                        || script == Character.UnicodeScript.KATAKANA
+                        || script == Character.UnicodeScript.LATIN) {
+                    foreign++;
+                } else if (script == Character.UnicodeScript.HAN) {
+                    han++;
+                }
+            }
+        }
+        return foreign >= 12 && foreign > han * 2;
     }
 
     private static Document fetchByTrackRef(Catalog.Track track, long durationMs) {

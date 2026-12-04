@@ -18,6 +18,7 @@ import java.util.UUID;
 
 final class LxSources {
     private static final String PREFIX = "lx:";
+    private static final String LOCAL_URL_PREFIX = "https://local.shengyu.invalid/";
     private static final int MAX_SCRIPT = 1024 * 1024;
     private static final String[] PLATFORM_KEYS = {"wy", "tx", "kw", "kg"};
     private static final int CATALOG_VERSION = 2;
@@ -87,6 +88,105 @@ final class LxSources {
             }
             return source;
         }
+    }
+
+    static boolean isLocal(Source source) {
+        return source != null && source.url().startsWith(LOCAL_URL_PREFIX);
+    }
+
+    Source installLocal(String name, String rawScript) throws IOException, JSONException {
+        if (rawScript == null) throw new IOException("脚本文件为空");
+        String script = !rawScript.isEmpty() && rawScript.charAt(0) == '\ufeff' ? rawScript.substring(1) : rawScript;
+        String trimmed = script.trim();
+        if (trimmed.isEmpty() || trimmed.startsWith("<")) throw new IOException("所选文件不是有效的洛雪脚本");
+        if (script.length() > MAX_SCRIPT) throw new IOException("脚本文件过大（上限 1 MB）");
+        String id = UUID.randomUUID().toString();
+        String url = LOCAL_URL_PREFIX + id + ".js";
+        synchronized (STORE_LOCK) { checkNewSource(name, url); }
+        JSONObject supported = capabilities(script, url);
+        if (supported.length() == 0) throw new IOException("脚本需支持网易云音乐、QQ 音乐、酷我音乐或酷狗音乐");
+        synchronized (STORE_LOCK) {
+            if (Thread.currentThread().isInterrupted()) throw new IOException("已取消添加音源");
+            checkNewSource(name, url);
+            Source source = new Source(id, name, url, supported);
+            String file = scriptFile(source.id());
+            try (var out = context.openFileOutput(file, Context.MODE_PRIVATE)) {
+                out.write(script.getBytes(StandardCharsets.UTF_8));
+            }
+            JSONArray entries = readEntries().put(new JSONObject()
+                    .put("id", source.id()).put("name", name).put("url", url).put("platforms", supported)
+                    .put("catalogVersion", CATALOG_VERSION));
+            if (!stored.edit().putString("entries", entries.toString()).commit()) {
+                context.deleteFile(file);
+                throw new IOException("无法保存音源");
+            }
+            return source;
+        }
+    }
+
+    Source updateRemote(Source source) throws IOException, JSONException {
+        if (source == null || isLocal(source)) throw new IOException("本地导入的脚本无法在线更新");
+        String script = downloadScript(source.url());
+        JSONObject supported = capabilities(script, source.url());
+        if (supported.length() == 0) throw new IOException("更新后的脚本未声明可用音乐平台");
+        synchronized (STORE_LOCK) {
+            String file = scriptFile(source.id());
+            try (var out = context.openFileOutput(file, Context.MODE_PRIVATE)) {
+                out.write(script.getBytes(StandardCharsets.UTF_8));
+            }
+            JSONArray entries = readEntries();
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject entry = entries.optJSONObject(i);
+                if (entry != null && source.id().equals(entry.optString("id"))) {
+                    entry.put("platforms", supported).put("catalogVersion", CATALOG_VERSION);
+                    stored.edit().putString("entries", entries.toString()).commit();
+                    return new Source(source.id(), source.name(), source.url(), supported);
+                }
+            }
+        }
+        throw new IOException("未找到该音源记录");
+    }
+
+    String diagnose(Source source) {
+        if (source == null) return "音源无效";
+        StringBuilder report = new StringBuilder();
+        try {
+            long t0 = System.nanoTime();
+            String script = readScript(source.id());
+            JSONObject caps = capabilities(script, source.url());
+            long initMs = (System.nanoTime() - t0) / 1_000_000L;
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < PLATFORM_KEYS.length; i++) {
+                if (caps.has(PLATFORM_KEYS[i])) names.add(ChineseSources.PLATFORMS.get(i));
+            }
+            report.append("脚本初始化：正常（").append(initMs).append(" ms）\n");
+            report.append("支持平台：").append(names.isEmpty() ? "无" : String.join(" / ", names)).append('\n');
+            Catalog.Track probe = null;
+            if (caps.has("tx")) {
+                probe = new Catalog.Track("晴天", "周杰伦", ChineseSources.QQ, "qq:0039MnYb0qxYhV", "audio/mpeg", "", 269_000);
+            } else if (caps.has("wy")) {
+                probe = new Catalog.Track("晴天", "周杰伦", ChineseSources.NETEASE, "netease:186016", "audio/mpeg", "", 269_000);
+            } else if (caps.has("kw")) {
+                probe = new Catalog.Track("晴天", "周杰伦", ChineseSources.KUWO, "kuwo:228908", "audio/mpeg", "", 269_000);
+            }
+            if (probe != null) {
+                long t1 = System.nanoTime();
+                try {
+                    Catalog.Media media = resolve(source, probe, Catalog.Quality.COMPATIBLE, null);
+                    long resolveMs = (System.nanoTime() - t1) / 1_000_000L;
+                    report.append("实测取流（").append(probe.source()).append("）：成功（")
+                            .append(resolveMs).append(" ms，").append(media.label()).append("）");
+                } catch (Exception e) {
+                    long resolveMs = (System.nanoTime() - t1) / 1_000_000L;
+                    String msg = e.getMessage();
+                    report.append("实测取流（").append(probe.source()).append("）：失败（")
+                            .append(resolveMs).append(" ms，").append(msg == null || msg.isEmpty() ? e.getClass().getSimpleName() : msg).append("）");
+                }
+            }
+        } catch (Exception e) {
+            report.append("诊断失败：").append(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        }
+        return report.toString();
     }
 
     private void checkNewSource(String name, String url) throws IOException {
@@ -280,6 +380,7 @@ final class LxSources {
         String[] preferred = switch (policy) {
             case SONOS_STANDARD -> new String[] {"flac"};
             case COMPATIBLE -> new String[] {"320k", "128k"};
+            case STANDARD -> new String[] {"128k", "320k"};
             default -> new String[] {"hires", "flac24bit", "flac", "320k", "128k"};
         };
         for (String tier : preferred) {

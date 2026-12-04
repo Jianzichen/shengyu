@@ -32,3 +32,6 @@ config.local.*
 *.pfx
 *.pem
 *.key
+
+# Local AI agent skills and configuration
+.agents/

@@ -307,6 +307,7 @@ final class ChineseSources {
             case SONOS -> new String[] {"AI00", "F000", "M800", "M500"};
             case SONOS_STANDARD -> new String[] {"F000"};
             case COMPATIBLE -> new String[] {"M800", "M500"};
+            case STANDARD -> new String[] {"M500", "M800"};
         };
         JSONArray mids = new JSONArray();
         JSONArray kinds = new JSONArray();

@@ -32,17 +32,23 @@ import java.util.regex.Pattern;
 
 final class PlaybackFallback {
     static final int STEP_MS = 3_000;
-    private static final int NETWORK_BUDGET_MS = 9_000;
+    private static final int OTHER_DIRECT_STEP_MS = 4_500;
+    private static final int LX_STEP_MS = 6_000;
+    private static final int NETWORK_BUDGET_MS = 14_000;
     private static final int LX_STARTUP_BUDGET_MS = 2_200;
-    private static final String NEGATIVE_CACHE_REVISION = "4:";
+    private static final String NEGATIVE_CACHE_REVISION = "5:";
     private static final long DAY_MS = TimeUnit.HOURS.toMillis(24);
-    private static final long LINK_MS = TimeUnit.MINUTES.toMillis(5);
+    private static final long LINK_MS = TimeUnit.SECONDS.toMillis(90);
     private static final ThreadLocal<Long> DEADLINE = new ThreadLocal<>();
     private static final Object STORE_LOCK = new Object();
     private static final Pattern VERSION = Pattern.compile(
             "\\s*(?:[\\[(]\\s*(?:live\\b|现场(?:版)?|演唱会(?:版)?|伴奏(?:版)?|instrumental\\b|feat\\b|ft\\b)[^\\])]*[\\])]"
             + "|[-–—]\\s*(?:live\\b|现场(?:版)?|演唱会(?:版)?|伴奏(?:版)?|instrumental\\b).*"
             + "|(?:[\\s-]+)(?:feat|ft)(?:\\.\\s*|\\s+).*)\\s*$");
+    private static final Pattern TRAILING_PARENS = Pattern.compile("\\s*[\\[(]([^\\])]+)[\\])]\\s*$");
+    private static final Pattern EDITION_TAG = Pattern.compile(
+            "(?:remix|dj|cover|inst|instrumental|karaoke|acoustic|piano|guitar|demo|sped\\s*up|slowed|nightcore|ver\\b|version|mix\\b|翻唱|伴奏|纯音乐|慢摇|变速|加速|降调|动感|旋律|钢琴|吉他|吉他版|现场|版)",
+            Pattern.CASE_INSENSITIVE);
 
     interface Access {
         Catalog.Media direct(Catalog.Track track, Catalog.Quality quality) throws Exception;
@@ -81,7 +87,7 @@ final class PlaybackFallback {
             this.quality = quality;
             this.installed = installed;
             this.configuration = configuration;
-            Arrays.fill(remaining, STEP_MS);
+            for (Tier tier : Tier.values()) remaining[tier.ordinal()] = tierLimit(tier);
         }
     }
 
@@ -145,6 +151,19 @@ final class PlaybackFallback {
         if (unavailable(track)) store.edit().remove(negativeKey(track)).apply();
     }
 
+    void prewarm(Catalog.Track track, Catalog.Quality quality) {
+        if (track == null || !track.hasPlaybackReference() || unavailable(track)) return;
+        Session session = session(track, quality);
+        try {
+            Hit hit = select(session);
+            if (hit != null && hit.route().tier() != Tier.DIRECT) {
+                succeeded(session, hit);
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {}
+    }
+
     Hit select(Session session) throws InterruptedException {
         if (negative(session.original, session.configuration)) return null;
         Route remembered = session.useCache ? readRoute(store.getString(positiveKey(session), "")) : null;
@@ -167,13 +186,20 @@ final class PlaybackFallback {
     }
 
     private Hit cached(Session session, Route remembered) throws InterruptedException {
+        if (remembered.tier() == Tier.OTHER_DIRECT) {
+            if (remembered.target().blocksDirectPlayback() || session.rejected.containsKey(remembered)) return null;
+            Hit hit = bounded(session, Tier.OTHER_DIRECT, STEP_MS, progress -> resolve(session, remembered, null, progress));
+            session.crossAttempts.add(remembered);
+            session.remembered = remembered;
+            return hit;
+        }
         String key = positiveKey(session);
         LxSources.Source source = find(session, remembered.source());
         if (source == null || !LxSources.supports(source, remembered.target(), session.quality)) return null;
         CachedLink cached = links.get(key);
         if (cached != null && cached.expires() > System.currentTimeMillis()
                 && remembered.equals(cached.hit().route())) return cached.hit();
-        int limit = session.installed.size() > 1 ? STEP_MS / 2 : STEP_MS;
+        int limit = session.installed.size() > 1 ? LX_STEP_MS / 2 : LX_STEP_MS;
         Hit hit = bounded(session, remembered.tier(), limit, progress -> resolve(session, remembered, source, progress));
         session.remembered = remembered;
         return hit;
@@ -265,8 +291,8 @@ final class PlaybackFallback {
         if (!canMatch(track)) return java.util.Collections.emptyList();
         List<Callable<Catalog.Page<Catalog.Track>>> jobs = new ArrayList<>();
         String originalPlatform = LxSources.platform(LxSources.upstream(track));
-        String query = titleForSearch(track.title()) + " " + track.artist();
-        int searchTime = Math.min(1_400, remainingNetworkTime() / 2);
+        String query = searchTitle(track.title()) + " " + track.artist();
+        int searchTime = Math.min(2_200, Math.max(1_000, remainingNetworkTime() * 2 / 3));
         if (searchTime <= 0) throw new SocketTimeoutException();
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(searchTime);
         for (String platform : ChineseSources.PLATFORMS) {
@@ -290,7 +316,7 @@ final class PlaybackFallback {
         List<Catalog.Track> ordered = new ArrayList<>(matches.values());
         ordered.sort(Comparator.comparingLong(candidate -> Math.abs(track.duration() - candidate.duration())));
         remainingNetworkTime();
-        session.crossMatches = ordered;
+        if (!ordered.isEmpty() || !progress.incomplete) session.crossMatches = ordered;
         return ordered;
     }
 
@@ -349,8 +375,16 @@ final class PlaybackFallback {
         volatile boolean incomplete;
     }
 
+    private static int tierLimit(Tier tier) {
+        return switch (tier) {
+            case DIRECT -> STEP_MS;
+            case OTHER_DIRECT -> OTHER_DIRECT_STEP_MS;
+            case SAME_PLATFORM, OTHER_PLATFORM -> LX_STEP_MS;
+        };
+    }
+
     private Hit bounded(Session session, Tier tier, Step step) throws InterruptedException {
-        return bounded(session, tier, STEP_MS, step);
+        return bounded(session, tier, tierLimit(tier), step);
     }
 
     private Hit bounded(Session session, Tier tier, int limit, Step step) throws InterruptedException {
@@ -417,11 +451,22 @@ final class PlaybackFallback {
 
     void succeeded(Session session, Hit hit) {
         if (hit.route().tier() == Tier.DIRECT) return;
+        if (hit == session.confirmed) return;
+        String key = positiveKey(session);
+        if (hit.route().tier() == Tier.OTHER_DIRECT) {
+            session.confirmed = hit;
+            try {
+                Route route = hit.route();
+                store.edit().putString(key, new JSONObject().put("source", "")
+                        .put("tier", route.tier().name()).put("track", route.target().json()).toString()).apply();
+            } catch (JSONException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+            return;
+        }
         LxSources.Source source = find(session, hit.route().source());
         if (source == null) return;
-        String key = positiveKey(session);
         CachedLink cached = links.get(key);
-        if (hit == session.confirmed) return;
         session.confirmed = hit;
         record(source, true);
         if (cached != null && cached.hit() == hit) return;
@@ -485,8 +530,8 @@ final class PlaybackFallback {
         try {
             JSONObject item = new JSONObject(json);
             Tier tier = Tier.valueOf(item.getString("tier"));
-            if (tier == Tier.DIRECT || tier == Tier.OTHER_DIRECT) return null;
-            return new Route(tier, Catalog.Track.from(item.getJSONObject("track")), item.getString("source"));
+            if (tier == Tier.DIRECT) return null;
+            return new Route(tier, Catalog.Track.from(item.getJSONObject("track")), item.optString("source"));
         } catch (JSONException | IllegalArgumentException malformed) { return null; }
     }
 
@@ -500,12 +545,17 @@ final class PlaybackFallback {
     }
 
     static boolean matches(Catalog.Track original, Catalog.Track candidate) {
+        if (original.duration() <= 0 || candidate.duration() <= 0
+                || Math.abs(original.duration() - candidate.duration()) > 3_000) return false;
         String title = title(original.title());
+        String candidateTitle = title(candidate.title());
+        boolean titleMatched = !title.isEmpty() && (title.equals(candidateTitle)
+                || baseTitle(original.title()).equals(baseTitle(candidate.title())));
+        if (!titleMatched) return false;
         String artist = artist(original.artist());
-        return original.duration() > 0 && candidate.duration() > 0
-                && Math.abs(original.duration() - candidate.duration()) <= 3_000
-                && !title.isEmpty() && title.equals(title(candidate.title()))
-                && !artist.isEmpty() && artist.equals(artist(candidate.artist()));
+        String candidateArtist = artist(candidate.artist());
+        return !artist.isEmpty() && (artist.equals(candidateArtist)
+                || baseArtist(original.artist()).equals(baseArtist(candidate.artist())));
     }
 
     private static String normalized(String value) {
@@ -522,13 +572,39 @@ final class PlaybackFallback {
         return title;
     }
 
+    private static String searchTitle(String value) {
+        String title = titleForSearch(value);
+        while (true) {
+            var matcher = TRAILING_PARENS.matcher(title);
+            if (!matcher.find()) break;
+            String inside = matcher.group(1);
+            String before = title.substring(0, matcher.start()).trim();
+            if (before.isEmpty() || EDITION_TAG.matcher(inside).find()) break;
+            title = before;
+        }
+        return title;
+    }
+
     private static String title(String value) { return titleForSearch(value).replaceAll("[^\\p{L}\\p{N}]+", ""); }
+
+    private static String baseTitle(String value) { return searchTitle(value).replaceAll("[^\\p{L}\\p{N}]+", ""); }
 
     private static String artist(String value) {
         List<String> names = new ArrayList<>();
         for (String name : normalized(value).split("[/、,;&]+")) {
             String key = name.replaceAll("[^\\p{L}\\p{N}]+", "");
             if (!key.isEmpty()) names.add(key);
+        }
+        names.sort(Comparator.naturalOrder());
+        return String.join("/", names);
+    }
+
+    private static String baseArtist(String value) {
+        List<String> names = new ArrayList<>();
+        for (String name : normalized(value).split("[/、,;&]+")) {
+            String primary = name.replaceAll("[\\[(][^\\])]*[\\])]", "").replaceAll("[^\\p{L}\\p{N}]+", "");
+            if (primary.isEmpty()) primary = name.replaceAll("[^\\p{L}\\p{N}]+", "");
+            if (!primary.isEmpty()) names.add(primary);
         }
         names.sort(Comparator.naturalOrder());
         return String.join("/", names);

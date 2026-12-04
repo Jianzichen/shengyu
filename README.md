@@ -6,12 +6,12 @@
 
 原生安卓无损聚合音乐播放器 — 免登录全网听歌、智能整曲换源与 Sonos／DLNA 局域网投放
 
-[![Version](https://img.shields.io/badge/Version-0.9.7-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-1.0.0-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[下载最新正式版 APK (v0.9.7)](https://github.com/Jianzichen/shengyu/releases/latest)
+[下载最新正式版 APK (v1.0.0)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 
@@ -55,12 +55,12 @@
 
 直接下载正式签名安装包（包名 `app.shengyu.music`，兼容 Android 8.0 及以上设备）：
 
-- **[GitHub Releases 下载最新正式版 (v0.9.7)](https://github.com/Jianzichen/shengyu/releases/latest)**（`v0.9.7` · `versionCode 47`）
+- **[GitHub Releases 下载最新正式版 (v1.0.0)](https://github.com/Jianzichen/shengyu/releases/latest)**（`v1.0.0` · `versionCode 50`）
 
 > [!IMPORTANT]
 > **关于部分手机安装或扫描提示风险的说明**
 >
-> **本应用绝非病毒或恶意软件**，全部源码在本仓库完全开源（GNU AGPL-3.0）、**零第三方 SDK、零广告、零数据上报**，且从 `v0.9.6` 起已彻底移除 `REQUEST_INSTALL_PACKAGES` 权限（仅保留基础网络与媒体播放权限）。部分品牌手机因安装包采用个人独立签名、未上架官方应用市场，仍可能弹出常规外部来源提示，可在系统提示中确认信任，或直接拉取本仓库源码自行在本地编译安装。
+> **本应用绝非病毒或恶意软件**，全部源码在本仓库完全开源（GNU AGPL-3.0）、**零广告、零数据上报**，仅保留基础网络与媒体播放权限。部分品牌手机（如华为鸿蒙）对未上架官方应用市场的第三方聚合音乐软件可能提示「含不良信息」或外部来源风险，点击提示底部的 **「了解风险 → 仍然安装」** 即可正常使用，也可直接拉取本仓库源码自行在本地编译安装。
 
 ---
 

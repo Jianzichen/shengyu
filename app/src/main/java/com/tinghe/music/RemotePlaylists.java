@@ -28,7 +28,86 @@ final class RemotePlaylists {
     private static final Pattern SEPARATORS = Pattern.compile("[^\\p{L}\\p{N}]+");
 
     record Listing(String platform, String id, String title, String artwork, int count) {}
+    record ParsedLink(String platform, String id) {}
+    record ImportedPlaylist(String platform, String id, String title, List<Catalog.Song> songs) {}
     private record Match(Listing item, int score) {}
+    private static final Pattern URL_PATTERN = Pattern.compile("https?://[^\\s\"'<>]+");
+    private static final Pattern NETEASE_ID = Pattern.compile("(?:[?&#]id=|/playlist/)(\\d+)");
+    private static final Pattern QQ_ID = Pattern.compile("(?:[?&#](?:id|disstid)=|/playlist/|/taoge\\.html\\?[^\\s]*id=)(\\d+)");
+    private static final Pattern KUWO_ID = Pattern.compile("(?:playlist_detail/|pid=)(\\d+)");
+
+    static ParsedLink parseShareLink(String input) throws IOException {
+        if (input == null || input.trim().isEmpty()) throw new IOException("请粘贴网易云、QQ 或酷我歌单分享链接");
+        String text = input.trim();
+        var urlMatcher = URL_PATTERN.matcher(text);
+        String url = urlMatcher.find() ? urlMatcher.group() : text;
+        if (url.contains("163cn.tv/") || url.contains("c6.y.qq.com/") || url.contains("y.qq.com/base/")) {
+            url = resolveRedirect(url);
+        }
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.contains("163.com") || lower.contains("163cn.tv")) {
+            var m = NETEASE_ID.matcher(url);
+            if (m.find()) return new ParsedLink(NETEASE, m.group(1));
+        } else if (lower.contains("qq.com")) {
+            var m = QQ_ID.matcher(url);
+            if (m.find()) return new ParsedLink(QQ, m.group(1));
+        } else if (lower.contains("kuwo.cn")) {
+            var m = KUWO_ID.matcher(url);
+            if (m.find()) return new ParsedLink(KUWO, m.group(1));
+        }
+        throw new IOException("未识别到有效的网易云、QQ 或酷我歌单链接");
+    }
+
+    static ImportedPlaylist importByLink(String input) throws IOException, JSONException {
+        ParsedLink parsed = parseShareLink(input);
+        String title = fetchPlaylistTitle(parsed.platform(), parsed.id());
+        List<Catalog.Song> songs = tracks(new Listing(parsed.platform(), parsed.id(), title, "", 0));
+        if (songs.isEmpty()) throw new IOException("该歌单暂无可导入曲目");
+        return new ImportedPlaylist(parsed.platform(), parsed.id(),
+                title.isEmpty() ? parsed.platform() + "导入歌单" : title, songs);
+    }
+
+    private static String resolveRedirect(String shortUrl) throws IOException {
+        java.net.HttpURLConnection conn = Catalog.connect(shortUrl);
+        try {
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(4_000);
+            conn.setReadTimeout(4_000);
+            int code = conn.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String loc = conn.getHeaderField("Location");
+                if (loc != null && !loc.isEmpty()) return loc;
+            }
+            return shortUrl;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static String fetchPlaylistTitle(String platform, String id) {
+        try {
+            if (NETEASE.equals(platform)) {
+                JSONObject root = get(NETEASE_HOME + "api/v6/playlist/detail?" + form("id", id, "n", "1", "s", "0"), NETEASE_HOME);
+                JSONObject pl = root.optJSONObject("playlist");
+                return pl == null ? "" : clean(pl.optString("name")).trim();
+            }
+            if (QQ.equals(platform)) {
+                JSONObject root = get("https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?"
+                        + form("type", "1", "json", "1", "utf8", "1", "onlysong", "0", "disstid", id, "format", "json",
+                        "g_tk", "5381", "loginUin", "0", "hostUin", "0", "inCharset", "utf8", "outCharset", "utf-8",
+                        "notice", "0", "platform", "yqq", "needNewCode", "0"), QQ_HOME);
+                JSONObject pl = children(root, "cdlist").optJSONObject(0);
+                return pl == null ? "" : clean(pl.optString("dissname")).trim();
+            }
+            if (KUWO.equals(platform)) {
+                JSONObject root = get("https://nplserver.kuwo.cn/pl.svc?"
+                        + form("op", "getlistinfo", "pid", id, "pn", "0", "rn", "1",
+                        "encode", "utf8", "keyset", "pl2012", "identity", "kuwo", "pcmp4", "1", "vipver", "1", "newver", "1"), KUWO_HOME);
+                return clean(root.optString("title")).trim();
+            }
+        } catch (Exception ignored) {}
+        return "";
+    }
 
     static Catalog.Page<Listing> search(String platform, String query, int page) throws IOException, JSONException {
         return switch (platform) {
