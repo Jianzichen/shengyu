@@ -72,10 +72,10 @@ public class PlayerPresentationTest {
             assertEquals(art.getWidth(), art.getHeight());
             View identity = (View) field(activity, "playerIdentity");
             assertNotNull(find(identity, "收藏歌曲"));
-            assertNotNull(find(identity, "添加到我的歌单"));
+            assertNotNull(find(identity, "歌曲选项"));
             assertNull(find((View) field(activity, "header"), "添加到我的歌单"));
             assertNotNull(find((View) field(activity, "header"), "选择播放设备"));
-            assertNotNull(find((View) field(activity, "header"), "切换音源"));
+            assertNotNull(find(identity, "切换音源"));
 
             WaveformSeekView progress = (WaveformSeekView) field(activity, "playerWaveSeek");
             assertNotNull(progress);
@@ -91,8 +91,8 @@ public class PlayerPresentationTest {
 
             if (checkArtworkSwitch) {
                 var backdrop = (PlayerBackdrop) root.getBackground();
-                VinylVisualizerView vinyl = (VinylVisualizerView) field(activity, "playerVinyl");
-                assertNotNull(vinyl);
+                assertNotNull(field(activity, "playerArt"));
+                assertNotNull(field(activity, "playerCover"));
                 notifyActivity.invoke(activity, snapshot(song, PlaybackState.STATE_PAUSED, cover));
                 assertSame(backdrop, root.getBackground());
                 var next = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);

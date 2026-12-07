@@ -91,10 +91,15 @@ public class DiscoveryAudioSourceTest {
         try {
             MainActivity activity = controller.setup().get();
             View screen = activity.findViewById(android.R.id.content);
-            for (String platform : ChineseSources.PLATFORMS) assertNotNull(find(screen, platform));
             assertNull(find(screen, scriptName));
             assertNull(find(screen, "添加第三方音源"));
             assertNull(find(screen, "＋"));
+
+            assertNull(find(screen, "设置"));
+            View mineTab = find(screen, "我的");
+            assertNotNull(mineTab);
+            while (!mineTab.isClickable() && mineTab.getParent() instanceof View parent) mineTab = parent;
+            assertTrue(mineTab.performClick());
 
             View settings = find(screen, "设置");
             assertNotNull(settings);
@@ -146,6 +151,12 @@ public class DiscoveryAudioSourceTest {
                 activityMap(activity, "chartCache").put(chart, cache);
                 playlists.add(new RemotePlaylists.Listing(home.platform(), "300" + i, "推荐歌单 " + i, "", 10));
             }
+            for (String p : ChineseSources.PLATFORMS) {
+                if (!p.equals(home.platform())) {
+                    activityMap(activity, "chartDirectories").put(p, fixtureFeed(List.of()));
+                    activityMap(activity, "recommendedPlaylists").put(p, fixtureFeed(List.of()));
+                }
+            }
             activityMap(activity, "chartDirectories").put(home.platform(), fixtureFeed(charts));
             activityMap(activity, "recommendedPlaylists").put(home.platform(), fixtureFeed(playlists));
             controller.setup();
@@ -164,7 +175,7 @@ public class DiscoveryAudioSourceTest {
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             View cover = tile.getChildAt(0);
             assertEquals(125, cover.getMeasuredWidth());
-            assertEquals(Math.round(125 * 0.78f), cover.getMeasuredHeight());
+            assertEquals(125, cover.getMeasuredHeight());
 
             assertTrue(find(screen, "查看完整榜单").performClick());
             assertNotNull(find(screen, "榜单歌曲 15"));

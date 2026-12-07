@@ -192,17 +192,29 @@ final class Catalog {
         int length = results.stream().mapToInt(List::size).max().orElse(0);
         for (int offset = 0; offset < length; offset++) {
             for (List<Track> provider : results) {
-                if (offset < provider.size()) add(songs, provider.get(offset));
+                if (offset < provider.size()) add(songs, provider.get(offset), null);
             }
         }
         return songs;
     }
 
-    private static void add(List<Song> songs, Track track) {
+    /**
+     * Append-only merge used when multiple platforms return asynchronously:
+     * matching tracks attach to existing songs in-place without reordering;
+     * new songs are appended to the end.
+     */
+    static List<Song> appendMerge(List<Song> existing, List<Track> incoming, List<String> priorityOrder) {
+        List<Song> songs = new ArrayList<>(existing.size() + incoming.size());
+        for (Song song : existing) songs.add(new Song(new ArrayList<>(song.tracks())));
+        for (Track track : incoming) add(songs, track, priorityOrder);
+        return songs;
+    }
+
+    private static void add(List<Song> songs, Track track, List<String> priorityOrder) {
         for (Song song : songs) {
             if (song.tracks().stream().anyMatch(existing -> existing.audio().equals(track.audio()))) return;
             if (!song.tracks().stream().allMatch(existing -> sameRecording(existing, track))) continue;
-            if (song.first().restricted() && !track.restricted()) song.tracks().add(0, track);
+            if (shouldLead(track, song.first(), priorityOrder)) song.tracks().add(0, track);
             else song.tracks().add(track);
             return;
         }
@@ -211,13 +223,46 @@ final class Catalog {
         songs.add(new Song(variants));
     }
 
+    private static boolean shouldLead(Track candidate, Track current, List<String> priorityOrder) {
+        if (current.restricted() && !candidate.restricted()) return true;
+        if (!current.restricted() && candidate.restricted()) return false;
+        if (priorityOrder == null || priorityOrder.isEmpty()) return false;
+        int cIdx = priorityOrder.indexOf(candidate.source());
+        int curIdx = priorityOrder.indexOf(current.source());
+        if (cIdx < 0) cIdx = priorityOrder.size();
+        if (curIdx < 0) curIdx = priorityOrder.size();
+        return cIdx < curIdx;
+    }
+
+    private static final Pattern VERSION_TOKEN = Pattern.compile(
+            "(live|现场版?|演唱会版?|伴奏版?|instrumental|inst|dj|remix|cover|翻唱|纯音乐|钢琴版?|吉他版?|acoustic|demo|sped\\s*up|slowed|nightcore|清唱|原声|完整版|合唱版?|粤语版?|国语版?|英文版?|日文版?|韩文版?)",
+            Pattern.CASE_INSENSITIVE);
+
+    static String versionTag(String title) {
+        if (title == null || title.isEmpty()) return "";
+        String norm = Normalizer.normalize(title, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        var matcher = VERSION_TOKEN.matcher(norm);
+        List<String> tags = new ArrayList<>();
+        while (matcher.find()) {
+            String token = matcher.group(1).replaceAll("\\s+", "");
+            if (token.startsWith("现场") || token.startsWith("演唱会")) token = "live";
+            else if (token.startsWith("伴奏") || token.equals("inst")) token = "instrumental";
+            else if (token.equals("翻唱")) token = "cover";
+            if (!tags.contains(token)) tags.add(token);
+        }
+        if (tags.isEmpty()) return "";
+        java.util.Collections.sort(tags);
+        return String.join("+", tags);
+    }
+
     static boolean sameRecording(Track first, Track second) {
         String title = key(first.title());
         String artist = key(first.artist());
         if (title.isEmpty() || artist.isEmpty() || !title.equals(key(second.title()))
                 || !artist.equals(key(second.artist()))) return false;
+        if (!versionTag(first.title()).equals(versionTag(second.title()))) return false;
         return first.duration() <= 0 || second.duration() <= 0
-                || Math.abs(first.duration() - second.duration()) <= 7_000;
+                || Math.abs(first.duration() - second.duration()) <= 5_000;
     }
 
     static boolean sameSong(Song first, Song second) {

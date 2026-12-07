@@ -49,6 +49,43 @@ final class ChineseSources {
         };
     }
 
+    static List<String> suggest(String query) {
+        if (query == null || query.trim().isEmpty()) return Collections.emptyList();
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        try {
+            String url = NETEASE_BASE + "/api/search/suggest/web?" + form("s", query.trim(), "limit", "8");
+            JSONObject root = get(url, NETEASE_BASE + "/");
+            JSONObject res = root.optJSONObject("result");
+            if (res != null) {
+                JSONArray artists = res.optJSONArray("artists");
+                if (artists != null) {
+                    for (int i = 0; i < artists.length() && out.size() < 8; i++) {
+                        String n = clean(value(artists.optJSONObject(i), "name")).trim();
+                        if (!n.isEmpty()) out.add(n);
+                    }
+                }
+                JSONArray songs = res.optJSONArray("songs");
+                if (songs != null) {
+                    for (int i = 0; i < songs.length() && out.size() < 8; i++) {
+                        JSONObject s = songs.optJSONObject(i);
+                        if (s == null) continue;
+                        String n = clean(value(s, "name")).trim();
+                        String a = names(s.optJSONArray("artists"));
+                        if (!n.isEmpty()) out.add(a.isEmpty() ? n : n + " " + a);
+                    }
+                }
+                JSONArray playlists = res.optJSONArray("playlists");
+                if (playlists != null) {
+                    for (int i = 0; i < playlists.length() && out.size() < 8; i++) {
+                        String n = clean(value(playlists.optJSONObject(i), "name")).trim();
+                        if (!n.isEmpty()) out.add(n);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return new ArrayList<>(out);
+    }
+
     private static Catalog.Page<Catalog.Track> netease(String query, int page) throws IOException, JSONException {
         String parameters = form("s", query, "type", "1", "limit", String.valueOf(LIMIT),
                 "offset", Integer.toString((page - 1) * LIMIT));

@@ -1,17 +1,17 @@
 <div align="center">
 
-# 声屿 · Shengyu
+# 声屿音乐 · Shengyu Music
 
 **简体中文** | [English](README.en.md)
 
 原生安卓无损聚合音乐播放器 — 免登录全网听歌、智能整曲换源与 Sonos／DLNA 局域网投放
 
-[![Version](https://img.shields.io/badge/Version-1.0.0-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.0.0-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[下载最新正式版 APK (v1.0.0)](https://github.com/Jianzichen/shengyu/releases/latest)
+[下载最新正式版 APK (v2.0.0)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 

@@ -407,10 +407,17 @@ public final class PlaybackService extends Service {
     }
 
     void chooseSource(Catalog.Track preferred) {
-        if (index >= 0 && queue.get(index).tracks().contains(preferred) && preferred.hasPlaybackReference()) {
-            fallback.retryUnavailable(preferred);
-            startCurrent(preferred, 0, true);
+        if (index < 0 || index >= queue.size() || preferred == null || !preferred.hasPlaybackReference()) return;
+        Catalog.Song currentSong = queue.get(index);
+        List<Catalog.Track> updated = new ArrayList<>();
+        updated.add(preferred);
+        for (Catalog.Track t : currentSong.tracks()) {
+            if (!t.audio().equals(preferred.audio())) updated.add(t);
         }
+        queue.set(index, new Catalog.Song(updated));
+        fallback.retryUnavailable(preferred);
+        long resumeAt = (state == PlaybackState.STATE_ERROR || state == PlaybackState.STATE_STOPPED) ? 0 : position;
+        startCurrent(preferred, resumeAt, true);
     }
 
     void changeMode(PlaybackOrder.Mode mode) {
@@ -627,14 +634,14 @@ public final class PlaybackService extends Service {
         sameHitRetries = 0;
         advancingQueue = advancing;
         Catalog.Song song = queue.get(index);
-        Catalog.Track original = preferred == null ? song.first() : preferred;
+        Catalog.Track original = preferred == null ? SourcePreferences.preferredTrack(this, song) : preferred;
         notifiedSwitch = null;
         firstChoice = preferred;
         track = original;
         playWhenReady = play;
         pendingSeek = from;
         resolution = fallback.session(original,
-                QualityPreferences.resolveQuality(this, output != null && output.sonos()));
+                QualityPreferences.resolveQuality(this, output != null && output.sonos()), false);
         saveSession(true);
         select("");
     }
@@ -1041,7 +1048,7 @@ public final class PlaybackService extends Service {
             attempt(activeHit);
         } else {
             Catalog.Track original = resolution.original;
-            resolution = fallback.session(original, output.sonos() ? Catalog.Quality.SONOS : Catalog.Quality.BEST);
+            resolution = fallback.session(original, output.sonos() ? Catalog.Quality.SONOS : Catalog.Quality.BEST, false);
             select("投放连接波动，正在自动续播…");
         }
     }
@@ -1079,7 +1086,7 @@ public final class PlaybackService extends Service {
         if (activeHit == null) return;
         fallback.failed(resolution, activeHit);
         pendingSeek = position;
-        select("原音源不可用，正在自动换源…");
+        select("当前音源不可用，正在重试…");
     }
 
     private void failPlayback(String detail) {
@@ -1268,7 +1275,7 @@ public final class PlaybackService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0, launch,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         boolean isPlaying = state == PlaybackState.STATE_PLAYING || (state == PlaybackState.STATE_BUFFERING && playWhenReady);
-        String title = track == null ? "声屿" : track.title();
+        String title = track == null ? "声屿音乐" : track.title();
         String subtitle = track == null ? "准备播放"
                 : (output != null ? "正在投放：" + output.name() + " · " + track.artist() : track.artist());
         Notification.Action prev = new Notification.Action.Builder(
@@ -1285,7 +1292,7 @@ public final class PlaybackService extends Service {
                 .setSmallIcon(R.drawable.notification_icon)
                 .setContentTitle(title)
                 .setContentText(subtitle)
-                .setSubText(output != null ? output.name() : "声屿")
+                .setSubText(output != null ? output.name() : "声屿音乐")
                 .setContentIntent(open)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setColorized(true)
@@ -1315,7 +1322,7 @@ public final class PlaybackService extends Service {
             if (!metaSig.equals(lastMetadataSignature)) {
                 lastMetadataSignature = metaSig;
                 String artist = track.artist().isEmpty() ? "未知艺人" : track.artist();
-                String album = output != null ? output.name() : "声屿";
+                String album = output != null ? output.name() : "声屿音乐";
                 MediaMetadata.Builder meta = new MediaMetadata.Builder()
                         .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, track.audio())
                         .putString(MediaMetadata.METADATA_KEY_TITLE, track.title())

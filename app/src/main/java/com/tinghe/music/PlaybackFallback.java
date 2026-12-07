@@ -69,6 +69,7 @@ final class PlaybackFallback {
         final Catalog.Quality quality;
         final List<LxSources.Source> installed;
         final String configuration;
+        final boolean allowCrossPlatform;
         final Map<Route, String> rejected = new HashMap<>();
         final Set<Route> refreshed = new HashSet<>();
         final Set<Route> crossAttempts = ConcurrentHashMap.newKeySet();
@@ -83,10 +84,16 @@ final class PlaybackFallback {
 
         Session(Catalog.Track original, Catalog.Quality quality, List<LxSources.Source> installed,
                 String configuration) {
+            this(original, quality, installed, configuration, true);
+        }
+
+        Session(Catalog.Track original, Catalog.Quality quality, List<LxSources.Source> installed,
+                String configuration, boolean allowCrossPlatform) {
             this.original = original;
             this.quality = quality;
             this.installed = installed;
             this.configuration = configuration;
+            this.allowCrossPlatform = allowCrossPlatform;
             for (Tier tier : Tier.values()) remaining[tier.ordinal()] = tierLimit(tier);
         }
     }
@@ -134,9 +141,13 @@ final class PlaybackFallback {
     }
 
     Session session(Catalog.Track track, Catalog.Quality quality) {
+        return session(track, quality, true);
+    }
+
+    Session session(Catalog.Track track, Catalog.Quality quality, boolean allowCrossPlatform) {
         List<LxSources.Source> installed = new ArrayList<>(lx.all());
         installed.sort(Comparator.comparing(source -> health(source).abnormal()));
-        return new Session(track, quality, installed, lx.configuration());
+        return new Session(track, quality, installed, lx.configuration(), allowCrossPlatform);
     }
 
     boolean canRecover(Catalog.Track track) {
@@ -153,7 +164,7 @@ final class PlaybackFallback {
 
     void prewarm(Catalog.Track track, Catalog.Quality quality) {
         if (track == null || !track.hasPlaybackReference() || unavailable(track)) return;
-        Session session = session(track, quality);
+        Session session = session(track, quality, false);
         try {
             Hit hit = select(session);
             if (hit != null && hit.route().tier() != Tier.DIRECT) {
@@ -169,6 +180,10 @@ final class PlaybackFallback {
         Route remembered = session.useCache ? readRoute(store.getString(positiveKey(session), "")) : null;
         session.useCache = false;
         for (Tier tier : Tier.values()) {
+            if (!session.allowCrossPlatform && (tier == Tier.OTHER_DIRECT || tier == Tier.OTHER_PLATFORM)) {
+                session.remaining[tier.ordinal()] = 0;
+                continue;
+            }
             if (remembered != null && remembered.tier() == tier) {
                 Hit cached = cached(session, remembered);
                 if (cached != null) return cached;

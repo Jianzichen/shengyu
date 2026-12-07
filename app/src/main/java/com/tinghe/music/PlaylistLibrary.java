@@ -60,6 +60,25 @@ final class PlaylistLibrary {
         if (playlists.remove(list)) save();
     }
 
+    void updatePreferredSource(Catalog.Song target, Catalog.Track preferred) {
+        if (target == null || preferred == null) return;
+        boolean changed = false;
+        for (Playlist list : playlists) {
+            for (int i = 0; i < list.songs().size(); i++) {
+                Catalog.Song saved = list.songs().get(i);
+                if (!Catalog.sameSong(saved, target)) continue;
+                List<Catalog.Track> merged = new ArrayList<>();
+                merged.add(preferred);
+                for (Catalog.Track t : saved.tracks()) {
+                    if (!t.audio().equals(preferred.audio())) merged.add(t);
+                }
+                list.songs().set(i, new Catalog.Song(merged));
+                changed = true;
+            }
+        }
+        if (changed) save();
+    }
+
     private void save() {
         JSONArray data = new JSONArray();
         try {

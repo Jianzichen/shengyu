@@ -69,9 +69,10 @@ final class LyricsView extends View {
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         float sp = context.getResources().getDisplayMetrics().scaledDensity;
         float dp = context.getResources().getDisplayMetrics().density;
-        mainPaint.setTextSize(16f * sp);
-        transPaint.setTextSize(12.5f * sp);
-        emptyPaint.setTextSize(14.5f * sp);
+        mainPaint.setTextSize(20f * sp);
+        mainPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        transPaint.setTextSize(13.5f * sp);
+        emptyPaint.setTextSize(15f * sp);
         emptyPaint.setTextAlign(Paint.Align.CENTER);
         guideLinePaint.setStrokeWidth(1f * dp);
         guideTimePaint.setTextSize(11f * sp);
@@ -192,23 +193,23 @@ final class LyricsView extends View {
         if (document.isEmpty() || layoutWidth <= 0) return;
 
         float dp = getResources().getDisplayMetrics().density;
-        int contentWidth = Math.max(1, layoutWidth - (int) (32f * dp));
-        float lineGap = 18f * dp;
-        float transGap = 4f * dp;
+        int contentWidth = Math.max(1, layoutWidth - (int) (24f * dp));
+        float lineGap = 24f * dp;
+        float transGap = 5f * dp;
         float y = 0f;
 
         mainPaint.setTypeface(Typeface.DEFAULT_BOLD);
         for (Lyrics.Line line : document.lines()) {
             StaticLayout main = StaticLayout.Builder.obtain(line.text(), 0, line.text().length(), mainPaint, contentWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setLineSpacing(3f * dp, 1f)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(4f * dp, 1f)
                     .build();
             mainLayouts.add(main);
             StaticLayout trans = null;
             if (showTranslation && !line.translation().isEmpty()) {
                 trans = StaticLayout.Builder.obtain(line.translation(), 0, line.translation().length(), transPaint, contentWidth)
-                        .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                        .setLineSpacing(2f * dp, 1f)
+                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                        .setLineSpacing(2.5f * dp, 1f)
                         .build();
             }
             transLayouts.add(trans);
@@ -226,7 +227,7 @@ final class LyricsView extends View {
         int height = getHeight();
         if (width <= 0 || height <= 0) return;
 
-        float centerY = height * 0.48f;
+        float centerY = height * 0.38f;
         float dp = getResources().getDisplayMetrics().density;
 
         if (loading) {
@@ -256,9 +257,9 @@ final class LyricsView extends View {
             }
         }
 
-        float padX = 16f * dp;
-        float transGap = 4f * dp;
-        float fadeZone = Math.max(40f * dp, height * 0.24f);
+        float padX = 12f * dp;
+        float transGap = 5f * dp;
+        float fadeZone = Math.max(48f * dp, height * 0.22f);
         float baseOffset = document.synced() ? (centerY - scrollY) : (24f * dp - scrollY);
 
         for (int i = 0; i < mainLayouts.size(); i++) {
@@ -268,7 +269,7 @@ final class LyricsView extends View {
             float lineCenterY = baseOffset + lineCenters.get(i);
             float topY = lineCenterY - blockHeight * 0.5f;
             float bottomY = topY + blockHeight;
-            if (bottomY < -20f || topY > height + 20f) continue;
+            if (bottomY < -24f || topY > height + 24f) continue;
 
             float edgeAlpha = 1f;
             if (lineCenterY < fadeZone) {
@@ -278,20 +279,22 @@ final class LyricsView extends View {
             }
 
             boolean isActive = document.synced() && i == activeIndex;
-            float scale = isActive ? 1.07f : 0.96f;
+            float scale = isActive ? 1.06f : 0.94f;
             int baseColor = isActive ? accentColor : (document.synced() ? mutedColor : inkColor);
-            int alpha = (int) ((isActive ? 255 : (document.synced() ? 175 : 220)) * edgeAlpha);
+            int alpha = (int) ((isActive ? 255 : (document.synced() ? 105 : 220)) * edgeAlpha);
             mainPaint.setColor(withAlpha(baseColor, alpha));
-            mainPaint.setTypeface(isActive ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            mainPaint.setTypeface(Typeface.DEFAULT_BOLD);
 
             canvas.save();
             canvas.translate(padX, topY);
             if (isActive) {
-                canvas.scale(scale, scale, (width - 2f * padX) * 0.5f, main.getHeight() * 0.5f);
+                canvas.scale(scale, scale, 0f, main.getHeight() * 0.5f);
+            } else {
+                canvas.scale(scale, scale, 0f, main.getHeight() * 0.5f);
             }
             main.draw(canvas);
             if (trans != null) {
-                transPaint.setColor(withAlpha(isActive ? inkColor : mutedColor, (int) (alpha * 0.85f)));
+                transPaint.setColor(withAlpha(isActive ? inkColor : mutedColor, (int) (alpha * 0.80f)));
                 canvas.translate(0f, main.getHeight() + transGap);
                 trans.draw(canvas);
             }

@@ -1,17 +1,17 @@
 <div align="center">
 
-# Shengyu · 声屿
+# Shengyu Music · 声屿音乐
 
 [简体中文](README.md) | **English**
 
 A native Android music player crafted for login-free multi-platform listening, instant source fallback, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-1.0.0-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.0.0-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v1.0.0)](https://github.com/Jianzichen/shengyu/releases/latest)
+[Download Latest Release APK (v2.0.0)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 
