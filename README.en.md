@@ -4,7 +4,7 @@
 
 [简体中文](README.md) | **English**
 
-A native Android music player crafted for login-free multi-platform listening, instant source fallback, and Sonos / DLNA casting.
+A native Android music player crafted for login-free unified multi-platform listening, instant source fallback, and Sonos / DLNA casting.
 
 [![Version](https://img.shields.io/badge/Version-2.0.1-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
@@ -17,42 +17,30 @@ A native Android music player crafted for login-free multi-platform listening, i
 
 ---
 
-## Screenshots
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/screenshots/01-discover.jpg" width="180" alt="Discover" /><br /><sub><b>Discover & Charts</b></sub></td>
-    <td align="center"><img src="docs/screenshots/02-player.jpg" width="180" alt="Vinyl Player" /><br /><sub><b>Vinyl Resonance Player</b></sub></td>
-    <td align="center"><img src="docs/screenshots/03-cast.jpg" width="180" alt="Sonos Casting" /><br /><sub><b>Sonos / DLNA Casting</b></sub></td>
-    <td align="center"><img src="docs/screenshots/04-settings.jpg" width="180" alt="Poetic Themes" /><br /><sub><b>Four Poetic Themes</b></sub></td>
-    <td align="center"><img src="docs/screenshots/05-search.jpg" width="180" alt="Unified Search" /><br /><sub><b>Unified Search & Hot Chips</b></sub></td>
-  </tr>
-</table>
-
----
-
 ## Key Features
 
-1. **Login-Free Discovery, Artist Sheet & Unified Search**
-   - Aggregates charts (including Douyin trending charts on NetEase & Kuwo), curated playlists, and unified search across NetEase Cloud Music, QQ Music, Kuwo, and Kugou without requiring login.
-   - Search tab features **Recent Plays** (with latest-track cover art), persistent search history, and cross-platform hot-track chips; tapping the artist name in the player opens an **Artist Sheet** aggregating top tracks across platforms.
-2. **Full-Track Verification, Bilingual Matching & Next-Track Pre-Resolve**
-   - Verifies actual audio duration (via FLAC headers and Range probing) to skip 30-second previews, matches bilingual/parenthetical foreign titles across platforms, and remembers verified cross-platform direct routes.
-   - Pre-resolves the next track's audio route and prefetches lyrics 15 seconds before track end for seamless transitions.
-3. **LX Music Custom Sources (Native QuickJS-NG Engine)**
+1. **Unified Multi-Platform Library & Login-Free Discovery**
+   - Aggregates NetEase Cloud Music, QQ Music, Kuwo, and Kugou into a single unified catalog: Discover presents interleaved editorial charts (including Douyin trending charts), curated platform playlists with source labels, and hot tracks without switching tabs.
+   - Dedicated **Category Explore** detail pages and an **Artist Sheet** (tap any artist in the player to browse top tracks across platforms).
+2. **Parallel Search, Strict Deduplication & Spotify-Style Grouping**
+   - Single-box parallel search across all enabled platforms with live autocomplete suggestions and persistent search history (single-item delete & clear all).
+   - Normalizes and merges duplicate recordings by title + artist + version (keeping distinct versions like Live / Remix / Cover / Instrumental or tracks differing by >5 seconds separate), appending asynchronously without reordering existing results.
+   - Top platform filter chips with **Top Result / Songs / Artists / Albums / Playlists** grouping; song rows show restrained monochrome platform tags (only lossless is accented).
+3. **Automatic Full-Track Fallback + Manual Source Switcher Drawer**
+   - Automatically verifies full track duration and falls back across platforms or LX scripts when a track is restricted or preview-only, with 15-second next-track pre-resolve and lyrics prefetch.
+   - Clickable **Source Pill** right under the player title (e.g., `NetEase · 320k ▾`) opens a bottom **Source Switcher Drawer** listing matching versions across platforms with duration, quality, and playability — switching sources preserves current playback position and queue, and remembers your preferred source in favorites and playlists.
+4. **LX Music Custom Sources (Native QuickJS-NG Engine)**
    - Powered by an embedded **QuickJS-NG** engine (zero hidden WebView), supporting **remote URL import**, **local `.js` file import**, **one-tap script updates**, and **per-source speed/health diagnostics**.
-4. **Multi-Device DLNA & Sonos Casting**
-   - Persistent top output pill and **DLNA Music Casting** manager supporting SSDP discovery and **saving multiple DLNA / Sonos speakers or TVs** (plus manual LAN IP/port entry), room volume memory, and occupancy detection.
+5. **Multi-Device DLNA & Sonos Casting**
+   - Persistent top output pill and **DLNA Music Casting** manager supporting SSDP discovery and **saving multiple DLNA / Sonos speakers or TVs** (plus manual LAN IP/port entry) with per-room volume memory.
    - Hardware volume keys control remote speaker volume (with a 2-second vertical HUD outside the fullscreen player) and 3-tier Sonos FLAC negotiation (`≤48 kHz` FLAC → 16-bit FLAC → compatible lossy).
-5. **Vinyl Resonance Player, Drag-to-Seek Lyrics & Sleep Timer**
-   - Fullscreen player features a rotating circular vinyl disc, 64-bar radial audio-reactive visualizer, waveform seek bar, and perimeter-tracing floating mini player.
-   - Multi-platform synced lyrics with automatic bilingual translation enrichment: tap cover for lyrics, tap lyrics to return, and **drag lyrics to reveal a center timestamp guideline with a one-tap seek button**.
-   - Built-in **Sleep Timer** (`15 / 30 / 60 min` with custom clock-hand icons or stop after current track) with a live breathing `mm:ss` countdown badge that cleanly stops both local playback and DLNA/Sonos casting.
-   - Supports **System / Light / Dark** modes and four poetic themes: **Cinnabar (朱砂)**, **Pine Ink (松烟)**, **Slate Inkstone (青砚)**, and **Peach Blossom (夭桃)**.
-6. **External Playlist Import, Play-While-Caching & Quality Policy**
-   - Supports favorites, custom cross-platform playlists, third-party playlist bookmarking, and **one-tap playlist import from NetEase / QQ / Kuwo share links (including short links)**.
-   - Built-in **disk LRU audio cache** (`Off / 500 MB / 1 GB / 2 GB` + one-tap clear for instant offline-ready replays) and separate **Wi-Fi vs Cellular quality policies** (`Lossless / 320k / 128k`).
-   - Native `MediaSession` + `Notification.MediaStyle` controls, resilient chunked HTTP Range streaming, in-app update reminders, and OEM-specific background playback guides.
+6. **Fluid-Mesh Player, Drag-to-Seek Lyrics & Sleep Timer**
+   - Fullscreen player features a 4-quadrant cover-extracted animated fluid mesh backdrop, pure large-rounded square cover art, hairline seek bar, and a floating frosted-glass mini player (bottom hairline progress, horizontal swipe to skip, upward swipe to expand).
+   - Left-aligned large-typography synced lyrics with automatic bilingual translation enrichment and a **drag-to-seek center timestamp guideline**.
+   - Built-in **Sleep Timer** (`15 / 30 / 60 min` or after current track) that cleanly stops both local playback and DLNA/Sonos casting; clean **System / Light / Dark** appearance modes.
+7. **Mine Library, Source Manager, Play-While-Caching & Quality Policy**
+   - Streamlined 3-Tab navigation (**Discover / Search / Mine**) with **Liked Songs** & **Recent Plays** shortcut cards, **All / Owned / Saved** playlist filters, and a 2-column cover grid.
+   - Settings includes a dedicated **Source Manager** (platform toggles, priority ordering, and default quality policies), **disk LRU audio cache**, native `MediaSession` controls, in-app update checks (opens system browser), and OEM background playback guides.
 
 ---
 
