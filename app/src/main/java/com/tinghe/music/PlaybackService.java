@@ -640,8 +640,9 @@ public final class PlaybackService extends Service {
         track = original;
         playWhenReady = play;
         pendingSeek = from;
+        boolean allowCrossPlatform = preferred == null;
         resolution = fallback.session(original,
-                QualityPreferences.resolveQuality(this, output != null && output.sonos()), false);
+                QualityPreferences.resolveQuality(this, output != null && output.sonos()), allowCrossPlatform);
         saveSession(true);
         select("");
     }
@@ -1048,7 +1049,7 @@ public final class PlaybackService extends Service {
             attempt(activeHit);
         } else {
             Catalog.Track original = resolution.original;
-            resolution = fallback.session(original, output.sonos() ? Catalog.Quality.SONOS : Catalog.Quality.BEST, false);
+            resolution = fallback.session(original, output.sonos() ? Catalog.Quality.SONOS : Catalog.Quality.BEST, firstChoice == null);
             select("投放连接波动，正在自动续播…");
         }
     }
@@ -1086,7 +1087,7 @@ public final class PlaybackService extends Service {
         if (activeHit == null) return;
         fallback.failed(resolution, activeHit);
         pendingSeek = position;
-        select("当前音源不可用，正在重试…");
+        select(resolution != null && resolution.allowCrossPlatform ? "原音源不可用，正在自动换源…" : "当前音源不可用，正在重试…");
     }
 
     private void failPlayback(String detail) {

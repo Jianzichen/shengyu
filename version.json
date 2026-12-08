@@ -1,7 +1,7 @@
 {
-  "versionCode": 52,
-  "versionName": "2.0.0",
-  "notes": "1. 正式更名为「声屿音乐」，全新 v2.0.0 视觉与交互语言：播放体验参考椒盐音乐（封面四象限动态流光背景、纯粹大圆角方封面、左对齐大字号滑动定位歌词），设计规范参考 Apple Music（悬浮毛玻璃迷你播放器与 3-Tab 底栏、左右滑切歌、极细进度条），曲库结构参考 Spotify（发现/搜索/我的 3-Tab 架构）\n2. 统一曲库聚合：发现页取消平台切换，改为四平台交错推荐歌单与榜单货架；单框并行搜索支持版本与时长严格去重（>5秒或不同版本不合并）、只追加不重排与「搜索中」提示，分组支持最佳结果/单曲/歌手/专辑/歌单与顶部平台筛选\n3. 播放页歌名下方新增可点击来源胶囊与底部来源切换抽屉（展示多平台音质/时长/可播状态，切换保持当前进度与队列），歌单与收藏自动记忆首选来源\n4. 设置页新增「来源管理」（平台开关、优先级排序与默认音质策略），全面优化浅色/深色对比度、贴边横滑与投屏音量条布局",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.0-release.apk",
+  "versionCode": 53,
+  "versionName": "2.0.1",
+  "notes": "1. 恢复自动跨平台整曲兜底（正常播放/预热自动跨源匹配与洛雪脚本兜底，并与播放页手动来源切换抽屉并存；手动指定单源失败时清晰提示并支持一键切换）\n2. 修复 QQ 音乐歌单详情无法加载问题（迁移至新版 musicu 歌单接口，兼容新旧曲目字段）\n3. 优化搜索体验与性能：修复 5 个分组 Tab 截断问题、切至网易云 cloudsearch 接口直出封面图、升级 O(N) 哈希去重合并并消除无限翻页卡死\n4. 优化搜索「歌手/专辑/歌单」独立 Tab 为纵向列表与 2 列网格排布，新增「分类探索」专属详情页（无搜索框与冗余 Tab）",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.1-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu/releases/latest"
 }

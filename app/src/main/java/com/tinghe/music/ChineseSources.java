@@ -89,8 +89,18 @@ final class ChineseSources {
     private static Catalog.Page<Catalog.Track> netease(String query, int page) throws IOException, JSONException {
         String parameters = form("s", query, "type", "1", "limit", String.valueOf(LIMIT),
                 "offset", Integer.toString((page - 1) * LIMIT));
-        JSONObject root = request(NETEASE_BASE + "/api/search/get/web?" + parameters,
-                NETEASE_BASE + "/", parameters, FORM);
+        JSONObject root = null;
+        try {
+            JSONObject cloud = request(NETEASE_BASE + "/api/cloudsearch/pc?" + parameters,
+                    NETEASE_BASE + "/", parameters, FORM);
+            if (cloud.optInt("code") == 200 && children(cloud.optJSONObject("result"), "songs").length() > 0) {
+                root = cloud;
+            }
+        } catch (Exception ignored) {}
+        if (root == null) {
+            root = request(NETEASE_BASE + "/api/search/get/web?" + parameters,
+                    NETEASE_BASE + "/", parameters, FORM);
+        }
         if (root.optInt("code") != 200) throw new IOException("网易云音乐搜索请求失败");
         JSONArray rows = children(root.optJSONObject("result"), "songs");
         List<Catalog.Track> results = new ArrayList<>();
@@ -130,18 +140,24 @@ final class ChineseSources {
     }
 
     static Catalog.Track qqTrack(JSONObject row) {
-        String id = value(row, "songmid");
-        String title = value(row, "songname");
+        String id = first(value(row, "songmid"), value(row, "mid"));
+        String title = first(value(row, "songname"), value(row, "name"), value(row, "title"));
         if (title.isEmpty() || !id.matches("[A-Za-z0-9]+")) return null;
-        String art = qqAlbumArtwork(value(row, "albummid"));
+        JSONObject albumObj = object(row, "album");
+        String albumMid = first(value(row, "albummid"), value(albumObj, "mid"));
+        String albumName = first(value(row, "albumname"), value(albumObj, "name"));
+        String albumId = first(value(row, "albumid"), value(albumObj, "id"));
+        String art = qqAlbumArtwork(albumMid);
+        JSONObject payObj = object(row, "pay");
+        boolean restricted = payObj.optInt("payplay") == 1 || payObj.optInt("pay_play") == 1;
         Catalog.Track track = track(title, names(row.optJSONArray("singer")), QQ, "qq:" + id,
-                object(row, "pay").optInt("payplay") == 1, art, row.optLong("interval") * 1000);
+                restricted, art, row.optLong("interval") * 1000);
         String media = first(value(object(row, "file"), "media_mid"), value(row, "strMediaMid"));
         if (media.isEmpty()) return track;
         try {
             JSONObject details = new JSONObject().put("strMediaMid", media).put("media_mid", media)
-                    .put("albumName", value(row, "albumname")).put("album_mid", value(row, "albummid"))
-                    .put("albumId", value(row, "albumid"));
+                    .put("albumName", albumName).put("album_mid", albumMid)
+                    .put("albumId", albumId);
             return new Catalog.Track(track.title(), track.artist(), track.source(), track.audio(), track.type(),
                     track.artwork(), track.duration(), details.toString());
         } catch (JSONException impossible) {

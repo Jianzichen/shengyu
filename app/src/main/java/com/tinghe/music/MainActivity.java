@@ -95,7 +95,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private enum Page { MAIN, PLAYER, APPEARANCE, CHART, CHARTS, RECOMMENDATIONS, DISCOVER_PLAYLIST, FAVORITES }
+    private enum Page { MAIN, PLAYER, APPEARANCE, CHART, CHARTS, RECOMMENDATIONS, DISCOVER_PLAYLIST, FAVORITES, CATEGORY }
     private record PageReturn(Page page, int scroll) {}
 
     private static final String THEME_KEY = "theme";
@@ -266,6 +266,12 @@ public final class MainActivity extends Activity {
     private boolean playerCoverScaledUp = true;
     private int searchFilter; // 0: all, 1: songs, 2: artists, 3: albums, 4: playlists
     private String searchPlatformFilter = ""; // "" = all platforms
+    private String activeCategoryTitle = "";
+    private String activeCategoryQuery = "";
+    private int activeCategoryColor;
+    private List<Catalog.Song> categorySongs = Collections.emptyList();
+    private boolean categoryLoading;
+    private int categoryGeneration;
     private int minePlaylistFilter; // 0: all, 1: owned, 2: saved
     private List<String> searchSuggestions = Collections.emptyList();
     private String suggestQuery = "";
@@ -1027,6 +1033,10 @@ public final class MainActivity extends Activity {
             renderFavoritesPage();
             return;
         }
+        if (page == Page.CATEGORY) {
+            renderCategoryPage();
+            return;
+        }
         browseRendered = true;
         browseDirty = false;
         if (tab == Tab.DISCOVER) {
@@ -1178,7 +1188,7 @@ public final class MainActivity extends Activity {
                     tilted.setTranslationX(dp(8));
                     tilted.setTranslationY(dp(10));
                     card.addView(tilted, new FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END | Gravity.BOTTOM));
-                    card.setOnClickListener(v -> runSearch(cat[1]));
+                    card.setOnClickListener(v -> openCategory(cat[0], cat[1], cardColor));
                     gridRow.addView(card, new LinearLayout.LayoutParams(0, dp(82), 1));
                 }
                 body.addView(gridRow, matchWrap());
@@ -1231,34 +1241,34 @@ public final class MainActivity extends Activity {
         body.addView(platScroll, matchWrap());
         gap(body, 10);
 
-        // Spotify-style Group Filter Pills: 全部 / 单曲 / 歌手 / 专辑 / 歌单
-        HorizontalScrollView typeScroll = new HorizontalScrollView(this);
-        typeScroll.setHorizontalScrollBarEnabled(false);
+        // Spotify-style Group Filter Tabs: 全部 / 单曲 / 歌手 / 专辑 / 歌单
         LinearLayout filterBar = row();
+        filterBar.setGravity(Gravity.CENTER_VERTICAL);
         String[] filterLabels = {"全部", "单曲", "歌手", "专辑", "歌单"};
         for (int f = 0; f < filterLabels.length; f++) {
             final int filterIdx = f;
             boolean active = searchFilter == f;
-            TextView pillView = single(filterLabels[f], 13, active ? ink : muted, active);
-            pillView.setPadding(dp(4), dp(6), dp(4), dp(6));
             LinearLayout tabWrap = column();
             tabWrap.setGravity(Gravity.CENTER_HORIZONTAL);
-            tabWrap.addView(pillView);
+            tabWrap.setPadding(dp(4), dp(4), dp(4), dp(4));
+            TextView pillView = label(filterLabels[f], 14, active ? ink : muted, active);
+            pillView.setGravity(Gravity.CENTER);
+            pillView.setSingleLine(true);
+            tabWrap.addView(pillView, new LinearLayout.LayoutParams(-2, -2));
             View under = new View(this);
             under.setBackground(shape(active ? accent : Color.TRANSPARENT, 99));
-            tabWrap.addView(under, sized(18, 2));
+            LinearLayout.LayoutParams uLp = sized(20, 2);
+            uLp.topMargin = dp(4);
+            tabWrap.addView(under, uLp);
             tabWrap.setOnClickListener(v -> {
                 if (searchFilter != filterIdx) {
                     searchFilter = filterIdx;
                     render();
                 }
             });
-            LinearLayout.LayoutParams lp = sized(-2, -2);
-            if (f > 0) lp.leftMargin = dp(18);
-            filterBar.addView(tabWrap, lp);
+            filterBar.addView(tabWrap, new LinearLayout.LayoutParams(0, -2, 1f));
         }
-        typeScroll.addView(filterBar, new FrameLayout.LayoutParams(-2, -2));
-        body.addView(typeScroll, matchWrap());
+        body.addView(filterBar, matchWrap());
         gap(body, 14);
 
         // Apply platform filter to songs and playlists
@@ -1292,7 +1302,7 @@ public final class MainActivity extends Activity {
                 }
             }
             String albumKey = (t.artist() + " - " + t.title()).trim();
-            if (!albumKey.isEmpty() && !albumMap.containsKey(albumKey) && albumMap.size() < 12) {
+            if (!albumKey.isEmpty() && !albumMap.containsKey(albumKey) && albumMap.size() < 30) {
                 albumMap.put(albumKey, s);
             }
         }
@@ -1309,7 +1319,7 @@ public final class MainActivity extends Activity {
             topCard.setPadding(dp(16), dp(16), dp(16), dp(16));
             LinearLayout topCol = column();
             FrameLayout topCover = artwork(12);
-            setArtwork((ImageView) topCover.getChildAt(1), CoverArt.Thumbnail.forSong(topTrack));
+            setArtwork((ImageView) topCover.getChildAt(1), CoverArt.Thumbnail.forSong(topSong));
             topCol.addView(topCover, sized(76, 76));
             gap(topCol, 12);
             TextView topTitle = single(topTrack.title(), 20, ink, true);
@@ -1367,17 +1377,41 @@ public final class MainActivity extends Activity {
 
         // 歌手
         if ((searchFilter == 0 && !artistMap.isEmpty()) || searchFilter == 2) {
-            if (searchFilter == 0) gap(body, 20);
-            body.addView(label("歌手", 18, ink, true));
-            gap(body, 10);
+            if (searchFilter == 0) {
+                gap(body, 20);
+                body.addView(label("歌手", 18, ink, true));
+                gap(body, 10);
+            }
             if (artistMap.isEmpty()) {
                 body.addView(label("暂无匹配歌手", 14, muted, false));
+            } else if (searchFilter == 2) {
+                // Full vertical artist list for dedicated 歌手 tab
+                for (Map.Entry<String, Catalog.Track> ae : artistMap.entrySet()) {
+                    String artistName = ae.getKey();
+                    LinearLayout item = row();
+                    item.setGravity(Gravity.CENTER_VERTICAL);
+                    item.setPadding(dp(4), dp(8), dp(4), dp(8));
+                    item.setBackground(ripple(Color.TRANSPARENT, 14));
+                    FrameLayout avatar = artwork(99);
+                    setArtwork((ImageView) avatar.getChildAt(1), CoverArt.Thumbnail.forSong(ae.getValue()));
+                    item.addView(avatar, sized(52, 52));
+                    LinearLayout meta = column();
+                    meta.setPadding(dp(12), 0, dp(8), 0);
+                    meta.addView(single(artistName, 15.5f, ink, true));
+                    gap(meta, 2);
+                    meta.addView(single("歌手 · 点此查看热门曲目", 12, muted, false));
+                    item.addView(meta, weight());
+                    item.addView(new Glyph("forward", muted), sized(26, 26));
+                    item.setOnClickListener(v -> showArtistSheet(artistName));
+                    body.addView(item, matchWrap());
+                    gap(body, 2);
+                }
             } else {
                 HorizontalScrollView artistScroll = edgeScroll();
                 LinearLayout artistRow = row();
                 int idx = 0;
                 for (Map.Entry<String, Catalog.Track> ae : artistMap.entrySet()) {
-                    if (searchFilter == 0 && idx >= 8) break;
+                    if (idx >= 8) break;
                     String artistName = ae.getKey();
                     LinearLayout tile = column();
                     tile.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1401,22 +1435,52 @@ public final class MainActivity extends Activity {
 
         // 专辑 / 精选单曲集
         if ((searchFilter == 0 && !albumMap.isEmpty()) || searchFilter == 3) {
-            if (searchFilter == 0) gap(body, 20);
-            body.addView(label("专辑", 18, ink, true));
-            gap(body, 10);
+            if (searchFilter == 0) {
+                gap(body, 20);
+                body.addView(label("专辑", 18, ink, true));
+                gap(body, 10);
+            }
             if (albumMap.isEmpty()) {
                 body.addView(label("暂无匹配专辑", 14, muted, false));
+            } else if (searchFilter == 3) {
+                // 2-column vertical pure square cover grid for dedicated 专辑 tab
+                List<View> albTiles = new ArrayList<>();
+                for (Catalog.Song albSong : albumMap.values()) {
+                    final int playIdx = filteredSongs.indexOf(albSong);
+                    Catalog.Track t = albSong.first();
+                    String sub = t.artist().isEmpty() ? SourcePreferences.shortName(t.source()) : t.artist();
+                    LinearLayout tile = column();
+                    FrameLayout square = new FrameLayout(this) {
+                        @Override protected void onMeasure(int width, int height) {
+                            int w = MeasureSpec.getSize(width);
+                            super.onMeasure(width, MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY));
+                        }
+                    };
+                    FrameLayout cover = artwork(14);
+                    setArtwork((ImageView) cover.getChildAt(1), CoverArt.Thumbnail.forSong(albSong));
+                    square.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+                    tile.addView(square, matchWrap());
+                    gap(tile, 7);
+                    tile.addView(single(t.title(), 13.5f, ink, true), matchWrap());
+                    gap(tile, 2);
+                    tile.addView(single(sub, 11.5f, muted, false), matchWrap());
+                    tile.setOnClickListener(v -> {
+                        if (playIdx >= 0) play(filteredSongs, playIdx, PlaybackOrder.Mode.SEQUENTIAL);
+                    });
+                    albTiles.add(tile);
+                }
+                discoveryGrid(albTiles);
             } else {
                 HorizontalScrollView albScroll = edgeScroll();
                 LinearLayout albRow = row();
                 int idx = 0;
                 for (Catalog.Song albSong : albumMap.values()) {
-                    if (searchFilter == 0 && idx >= 8) break;
+                    if (idx >= 8) break;
                     final int playIdx = filteredSongs.indexOf(albSong);
                     Catalog.Track t = albSong.first();
                     LinearLayout tile = column();
                     FrameLayout cover = artwork(12);
-                    setArtwork((ImageView) cover.getChildAt(1), CoverArt.Thumbnail.forSong(t));
+                    setArtwork((ImageView) cover.getChildAt(1), CoverArt.Thumbnail.forSong(albSong));
                     tile.addView(cover, sized(112, 112));
                     gap(tile, 6);
                     TextView albTitle = single(t.title(), 13, ink, true);
@@ -1440,7 +1504,20 @@ public final class MainActivity extends Activity {
         // 歌单
         if (searchFilter == 0 || searchFilter == 4) {
             if (searchFilter == 0 && (!filteredSongs.isEmpty() || loading)) gap(body, 20);
-            if (!filteredPlaylists.isEmpty()) renderPlaylistSearch(filteredPlaylists);
+            if (!filteredPlaylists.isEmpty()) {
+                if (searchFilter == 4) {
+                    // 2-column vertical pure square cover grid for dedicated 歌单 tab
+                    List<View> plTiles = new ArrayList<>();
+                    for (RemotePlaylists.Listing pl : filteredPlaylists) {
+                        String sub = SourcePreferences.shortName(pl.platform())
+                                + (pl.count() > 0 ? " · " + pl.count() + " 首" : "");
+                        plTiles.add(discoveryTile(pl.title(), sub, pl.artwork(), () -> openRemotePlaylist(pl)));
+                    }
+                    discoveryGrid(plTiles);
+                } else {
+                    renderPlaylistSearch(filteredPlaylists);
+                }
+            }
             if (playlistsLoading && filteredPlaylists.isEmpty()) showLoading("正在查找歌单…");
             else if (playlistSearchUnavailable) {
                 body.addView(label("歌单搜索暂时不可用", 13, muted, false));
@@ -1578,6 +1655,74 @@ public final class MainActivity extends Activity {
         }
         gap(body, 10);
         songs(remoteTracks);
+    }
+
+    private void openCategory(String title, String query, int color) {
+        activeCategoryTitle = title;
+        activeCategoryQuery = query;
+        activeCategoryColor = color;
+        categorySongs = Collections.emptyList();
+        categoryLoading = true;
+        int gen = ++categoryGeneration;
+        enter(Page.CATEGORY);
+        List<String> priority = SourcePreferences.enabledPlatforms(this);
+        java.util.concurrent.atomic.AtomicInteger remaining = new java.util.concurrent.atomic.AtomicInteger(priority.size());
+        for (String plat : priority) {
+            providers.execute(() -> {
+                Catalog.Page<Catalog.Track> reply = null;
+                try {
+                    reply = ChineseSources.search(plat, query, 1);
+                } catch (Exception ignored) {}
+                final Catalog.Page<Catalog.Track> found = reply;
+                boolean done = remaining.decrementAndGet() == 0;
+                runOnUiThread(() -> {
+                    if (isDestroyed() || gen != categoryGeneration) return;
+                    if (found != null && !found.items().isEmpty()) {
+                        categorySongs = Catalog.appendMerge(categorySongs, found.items(), priority);
+                    }
+                    if (done) categoryLoading = false;
+                    if (page == Page.CATEGORY) renderKeepingScroll();
+                });
+            });
+        }
+    }
+
+    private void renderCategoryPage() {
+        setSubHeader(activeCategoryTitle, null);
+        int baseColor = activeCategoryColor == 0 ? accent : activeCategoryColor;
+        int darkTone = Color.rgb(
+                Math.max(16, (int) (Color.red(baseColor) * 0.45f)),
+                Math.max(16, (int) (Color.green(baseColor) * 0.45f)),
+                Math.max(20, (int) (Color.blue(baseColor) * 0.45f)));
+        FrameLayout banner = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{baseColor, darkTone});
+        bg.setCornerRadius(dp(18));
+        banner.setBackground(bg);
+        banner.setPadding(dp(18), dp(20), dp(18), dp(20));
+        LinearLayout meta = column();
+        meta.addView(single("分类精选 · 多平台聚合", 11.5f, 0xCCFFFFFF, true));
+        gap(meta, 6);
+        meta.addView(single(activeCategoryTitle, 24, 0xFFFFFFFF, true));
+        gap(meta, 4);
+        String sub = categoryLoading && categorySongs.isEmpty() ? "正在加载精选曲目…"
+                : (categorySongs.size() + " 首曲目" + (categoryLoading ? " · 持续加载中…" : ""));
+        meta.addView(single(sub, 12.5f, 0xCCFFFFFF, false));
+        banner.addView(meta, new FrameLayout.LayoutParams(-1, -2));
+        body.addView(banner, matchWrap());
+        gap(body, 14);
+
+        List<Catalog.Song> playable = available(categorySongs);
+        addDualPlayActions(playable,
+                () -> play(playable, 0, PlaybackOrder.Mode.SEQUENTIAL),
+                () -> play(playable, new Random().nextInt(playable.size()), PlaybackOrder.Mode.SHUFFLE));
+        gap(body, 12);
+        if (categoryLoading && categorySongs.isEmpty()) {
+            showLoading("正在加载「" + activeCategoryTitle + "」…");
+        } else if (categorySongs.isEmpty()) {
+            empty("note", "暂无推荐曲目", "请稍后再试。");
+        } else {
+            songs(categorySongs);
+        }
     }
 
     private void renderFavoritesPage() {
@@ -3047,7 +3192,8 @@ public final class MainActivity extends Activity {
                 || body.isLayoutRequested() || sheet != null && sheet.isShowing()) return;
         if (body.getHeight() - pageScroll.getScrollY() - pageScroll.getHeight() > dp(160)) return;
         if (page == Page.CHART && !chartFailed) loadMoreChart();
-        else if (page == Page.MAIN && tab == Tab.SEARCH && activeRemoteList == null && !songPagingFailed) {
+        else if (page == Page.MAIN && tab == Tab.SEARCH && activeRemoteList == null
+                && searchFilter == 1 && !results.isEmpty() && results.size() < 200 && !songPagingFailed) {
             searchSongs(searchQuery, searchGeneration, true);
         }
     }
@@ -4115,7 +4261,7 @@ public final class MainActivity extends Activity {
                 line.addView(rank, sized(26, -2));
             }
             FrameLayout cover = artwork(9);
-            setArtwork((ImageView) cover.getChildAt(1), CoverArt.Thumbnail.forSong(track));
+            setArtwork((ImageView) cover.getChildAt(1), CoverArt.Thumbnail.forSong(song));
             line.addView(cover, sized(46, 46));
 
             boolean isCurrentSong = now != null && now.song() != null && Catalog.sameSong(now.song(), song);
@@ -4234,7 +4380,11 @@ public final class MainActivity extends Activity {
         while (iterator.hasNext()) {
             var waiting = iterator.next();
             ImageView view = waiting.getKey();
-            if (view == null || !view.isAttachedToWindow() || !view.isShown()) continue;
+            if (view == null || !view.isAttachedToWindow()) {
+                iterator.remove();
+                continue;
+            }
+            if (!view.isShown()) continue;
             view.getLocationOnScreen(position);
             if (position[1] >= end || position[1] + view.getHeight() <= start) continue;
             CoverArt.Thumbnail request = waiting.getValue();
@@ -5520,7 +5670,9 @@ public final class MainActivity extends Activity {
         // Clickable Source & Quality Pill right under Song Title & Artist
         if (playerSourceRibbon != null && playerSourceText != null) {
             boolean failed = now.state() == PlaybackState.STATE_ERROR;
-            String shortPlat = SourcePreferences.shortName(track.source());
+            String replacement = (playback == null || now.song() == null) ? "" : playback.replacementSource(now.song());
+            String activeSource = replacement.isEmpty() ? track.source() : replacement;
+            String shortPlat = SourcePreferences.shortName(activeSource);
             String qText = compactQualityLabel(now.quality());
             if (failed) {
                 playerSourceRibbon.setBackground(shape(accent, 99));

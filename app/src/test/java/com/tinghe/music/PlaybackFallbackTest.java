@@ -409,10 +409,14 @@ public class PlaybackFallbackTest {
             var latest = new AtomicReference<PlaybackService.Snapshot>();
             service.observe(latest::set);
             service.play(List.of(recording), 0, PlaybackOrder.Mode.SEQUENTIAL);
-            // Cross-platform auto-fallback is disabled by design; failures enter STATE_ERROR for manual source switching.
-            await(() -> latest.get().state() == PlaybackState.STATE_ERROR);
-            assertNull(ShadowToast.getTextOfLatestToast());
-            assertEquals("", service.replacementSource(recording));
+            await(() -> latest.get().state() == PlaybackState.STATE_PLAYING);
+            assertEquals("原音源不可用，已自动切换到酷我音乐音源", ShadowToast.getTextOfLatestToast());
+            assertEquals(Toast.LENGTH_SHORT, ShadowToast.getLatestToast().getDuration());
+            assertEquals(ChineseSources.KUWO, service.replacementSource(recording));
+            ShadowToast.reset();
+            service.toggle();
+            service.toggle();
+            assertNull(ShadowToast.getLatestToast());
         } finally { controller.destroy(); }
     }
 

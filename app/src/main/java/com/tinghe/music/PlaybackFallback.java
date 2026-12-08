@@ -164,7 +164,7 @@ final class PlaybackFallback {
 
     void prewarm(Catalog.Track track, Catalog.Quality quality) {
         if (track == null || !track.hasPlaybackReference() || unavailable(track)) return;
-        Session session = session(track, quality, false);
+        Session session = session(track, quality, true);
         try {
             Hit hit = select(session);
             if (hit != null && hit.route().tier() != Tier.DIRECT) {

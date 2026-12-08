@@ -199,15 +199,57 @@ final class Catalog {
     }
 
     /**
-     * Append-only merge used when multiple platforms return asynchronously:
+     * Append-only O(N) merge used when multiple platforms return asynchronously:
      * matching tracks attach to existing songs in-place without reordering;
      * new songs are appended to the end.
      */
     static List<Song> appendMerge(List<Song> existing, List<Track> incoming, List<String> priorityOrder) {
         List<Song> songs = new ArrayList<>(existing.size() + incoming.size());
-        for (Song song : existing) songs.add(new Song(new ArrayList<>(song.tracks())));
-        for (Track track : incoming) add(songs, track, priorityOrder);
+        Map<String, List<Song>> buckets = new java.util.HashMap<>(Math.max(16, existing.size() * 2));
+        java.util.Set<String> seenAudio = new java.util.HashSet<>(Math.max(32, existing.size() * 2));
+        for (Song song : existing) {
+            Song copy = new Song(new ArrayList<>(song.tracks()));
+            songs.add(copy);
+            for (Track t : copy.tracks()) seenAudio.add(t.audio());
+            String bucketKey = bucketKey(copy.first());
+            if (!bucketKey.isEmpty()) {
+                buckets.computeIfAbsent(bucketKey, k -> new ArrayList<>(2)).add(copy);
+            }
+        }
+        for (Track track : incoming) {
+            if (!seenAudio.add(track.audio())) continue;
+            String bucketKey = bucketKey(track);
+            List<Song> candidates = bucketKey.isEmpty() ? null : buckets.get(bucketKey);
+            Song matched = null;
+            if (candidates != null) {
+                for (Song song : candidates) {
+                    if (song.tracks().stream().allMatch(ex -> sameRecording(ex, track))) {
+                        matched = song;
+                        break;
+                    }
+                }
+            }
+            if (matched != null) {
+                if (shouldLead(track, matched.first(), priorityOrder)) matched.tracks().add(0, track);
+                else matched.tracks().add(track);
+            } else {
+                List<Track> variants = new ArrayList<>();
+                variants.add(track);
+                Song created = new Song(variants);
+                songs.add(created);
+                if (!bucketKey.isEmpty()) {
+                    buckets.computeIfAbsent(bucketKey, k -> new ArrayList<>(2)).add(created);
+                }
+            }
+        }
         return songs;
+    }
+
+    private static String bucketKey(Track track) {
+        String title = key(track.title());
+        String artist = key(track.artist());
+        if (title.isEmpty() || artist.isEmpty()) return "";
+        return title + "|" + artist;
     }
 
     private static void add(List<Song> songs, Track track, List<String> priorityOrder) {

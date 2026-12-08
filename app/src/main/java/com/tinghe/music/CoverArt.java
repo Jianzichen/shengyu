@@ -29,7 +29,15 @@ final class CoverArt {
         static Thumbnail forSong(Catalog.Track track) {
             String url = ChineseSources.artworkUrl(track.artwork());
             String ref = LxSources.upstream(track);
-            return new Thumbnail(url, url.isEmpty() && ref.matches("kuwo:[0-9]+") ? ref : "");
+            return new Thumbnail(url, url.isEmpty() && ref.matches("(?:kuwo|netease):[0-9]+") ? ref : "");
+        }
+
+        static Thumbnail forSong(Catalog.Song song) {
+            for (Catalog.Track t : song.tracks()) {
+                String url = ChineseSources.artworkUrl(t.artwork());
+                if (!url.isEmpty()) return new Thumbnail(url, "");
+            }
+            return forSong(song.first());
         }
     }
 

@@ -268,6 +268,31 @@ final class RemotePlaylists {
     }
 
     private static List<Catalog.Song> qqTracks(String id) throws IOException, JSONException {
+        try {
+            JSONObject param = new JSONObject()
+                    .put("disstid", Long.parseLong(id))
+                    .put("song_begin", 0)
+                    .put("song_num", TRACK_LIMIT)
+                    .put("onlysonglist", 0)
+                    .put("userinfo", 0)
+                    .put("tag", 1);
+            JSONObject payload = new JSONObject()
+                    .put("comm", new JSONObject().put("ct", 24).put("cv", 4747474))
+                    .put("req", new JSONObject()
+                            .put("module", "music.srfDissInfo.aiDissInfo")
+                            .put("method", "uniform_get_Dissinfo")
+                            .put("param", param));
+            JSONObject root = request("https://u.y.qq.com/cgi-bin/musicu.fcg", QQ_HOME,
+                    payload.toString(), "application/json");
+            JSONObject data = object(object(root, "req"), "data");
+            JSONArray songlist = children(data, "songlist");
+            if (songlist.length() > 0) {
+                List<Catalog.Song> result = new ArrayList<>();
+                append(result, songlist, ChineseSources::qqTrack);
+                if (!result.isEmpty()) return result;
+            }
+        } catch (Exception ignored) {}
+
         JSONObject root = get("https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?"
                 + form("type", "1", "json", "1", "utf8", "1", "onlysong", "0", "disstid", id, "format", "json",
                 "g_tk", "5381", "loginUin", "0", "hostUin", "0", "inCharset", "utf8", "outCharset", "utf-8",
