@@ -1,7 +1,7 @@
 {
-  "versionCode": 53,
-  "versionName": "2.0.1",
-  "notes": "1. 恢复自动跨平台整曲兜底（正常播放/预热自动跨源匹配与洛雪脚本兜底，并与播放页手动来源切换抽屉并存；手动指定单源失败时清晰提示并支持一键切换）\n2. 修复 QQ 音乐歌单详情无法加载问题（迁移至新版 musicu 歌单接口，兼容新旧曲目字段）\n3. 优化搜索体验与性能：修复 5 个分组 Tab 截断问题、切至网易云 cloudsearch 接口直出封面图、升级 O(N) 哈希去重合并并消除无限翻页卡死\n4. 优化搜索「歌手/专辑/歌单」独立 Tab 为纵向列表与 2 列网格排布，新增「分类探索」专属详情页（无搜索框与冗余 Tab）",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.1-release.apk",
+  "versionCode": 54,
+  "versionName": "2.0.2",
+  "notes": "1. 更新方式升级为应用内直接下载并拉起系统安装器（支持实时下载进度条、APK 完整性校验与未知来源授权引导）\n2. 弹窗底部保留「改用系统浏览器下载」备选入口",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.2-release.apk",
   "pageUrl": "https://github.com/Jianzichen/shengyu/releases/latest"
 }

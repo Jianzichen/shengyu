@@ -6,12 +6,12 @@
 
 A native Android music player crafted for login-free unified multi-platform listening, instant source fallback, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-2.0.1-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.0.2-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v2.0.1)](https://github.com/Jianzichen/shengyu/releases/latest)
+[Download Latest Release APK (v2.0.2)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 
@@ -40,7 +40,7 @@ A native Android music player crafted for login-free unified multi-platform list
    - Built-in **Sleep Timer** (`15 / 30 / 60 min` or after current track) that cleanly stops both local playback and DLNA/Sonos casting; clean **System / Light / Dark** appearance modes.
 7. **Mine Library, Source Manager, Play-While-Caching & Quality Policy**
    - Streamlined 3-Tab navigation (**Discover / Search / Mine**) with **Liked Songs** & **Recent Plays** shortcut cards, **All / Owned / Saved** playlist filters, and a 2-column cover grid.
-   - Settings includes a dedicated **Source Manager** (platform toggles, priority ordering, and default quality policies), **disk LRU audio cache**, native `MediaSession` controls, in-app update checks (opens system browser), and OEM background playback guides.
+   - Settings includes a dedicated **Source Manager** (platform toggles, priority ordering, and default quality policies), **disk LRU audio cache**, native `MediaSession` controls, in-app update download & install (with browser fallback), and OEM background playback guides.
 
 ---
 
@@ -48,7 +48,7 @@ A native Android music player crafted for login-free unified multi-platform list
 
 Install directly on Android 8.0+ devices (`app.shengyu.music`):
 
-- **[Download Latest Release on GitHub Releases (v2.0.1)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v2.0.1` · `versionCode 53`)
+- **[Download Latest Release on GitHub Releases (v2.0.2)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v2.0.2` · `versionCode 54`)
 
 ---
 

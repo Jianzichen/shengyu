@@ -6,12 +6,12 @@
 
 原生安卓无损聚合音乐播放器 — 四平台统一曲库、智能整曲换源与 Sonos／DLNA 局域网投放
 
-[![Version](https://img.shields.io/badge/Version-2.0.1-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.0.2-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[下载最新正式版 APK (v2.0.1)](https://github.com/Jianzichen/shengyu/releases/latest)
+[下载最新正式版 APK (v2.0.2)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 
@@ -40,7 +40,7 @@
    - 顶栏内置**定时关闭**（15 / 30 / 60 分钟与播完本曲后停止），到点后本地播放与 DLNA 远程投放均可准确停止；外观提供纯净的 **跟随系统 / 白天 / 黑夜** 显示模式。
 7. **「我的」曲库、来源管理、边听边存与音质策略**
    - 精简为 **发现 / 搜索 / 我的** 3-Tab 架构，「我的」页整合「我喜欢的音乐」「最近播放」双快捷卡与「我的歌单」（支持全部 / 自建 / 收藏筛选与 2 列大封面网格，直接新建自建歌单）。
-   - 设置页新增**「来源管理」**（平台开关、优先级上下排序与默认音质策略），并内置**边听边存（磁盘 LRU 缓存）**、**Wi-Fi / 移动网络分档音质策略**、原生 `MediaSession` 锁屏控制、应用内检查更新（跳系统浏览器下载）与分品牌后台播放指南。
+   - 设置页新增**「来源管理」**（平台开关、优先级上下排序与默认音质策略），并内置**边听边存（磁盘 LRU 缓存）**、**Wi-Fi / 移动网络分档音质策略**、原生 `MediaSession` 锁屏控制、应用内检查更新（支持应用内下载安装与浏览器下载）与分品牌后台播放指南。
 
 ---
 
@@ -48,7 +48,7 @@
 
 直接下载正式签名安装包（包名 `app.shengyu.music`，兼容 Android 8.0 及以上设备）：
 
-- **[GitHub Releases 下载最新正式版 (v2.0.1)](https://github.com/Jianzichen/shengyu/releases/latest)**（`v2.0.1` · `versionCode 53`）
+- **[GitHub Releases 下载最新正式版 (v2.0.2)](https://github.com/Jianzichen/shengyu/releases/latest)**（`v2.0.2` · `versionCode 54`）
 
 ---
 

@@ -1,10 +1,15 @@
 package com.tinghe.music;
 
+import android.content.Context;
+import android.content.Intent;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -31,6 +36,92 @@ final class UpdateChecker {
             if (downloadUrl != null && !downloadUrl.isEmpty()) return downloadUrl;
             if (pageUrl != null && !pageUrl.isEmpty()) return pageUrl;
             return REPO_HOME_URL;
+        }
+    }
+
+    interface Progress {
+        void onProgress(long downloaded, long total);
+    }
+
+    static Intent installIntent(Context context, File apkFile) {
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(UpdateApkProvider.uriFor(context, apkFile), "application/vnd.android.package-archive");
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return intent;
+    }
+
+    static File downloadApk(Context context, String downloadUrl, String versionName, Progress progress) throws IOException {
+        if (downloadUrl == null || downloadUrl.trim().isEmpty()) throw new IOException("缺少安装包下载地址");
+        File dir = new File(context.getCacheDir(), "updates");
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建更新缓存目录");
+        String safeVer = normalizeVersion(versionName).replaceAll("[^0-9A-Za-z._-]", "_");
+        if (safeVer.isEmpty()) safeVer = "latest";
+        File target = new File(dir, "shengyu-" + safeVer + ".apk");
+        File part = new File(dir, "shengyu-" + safeVer + ".apk.part");
+
+        File[] existing = dir.listFiles();
+        if (existing != null) {
+            for (File f : existing) {
+                if (!f.equals(target) && !f.equals(part)) f.delete();
+            }
+        }
+        if (part.exists()) part.delete();
+
+        String currentUrl = downloadUrl.trim();
+        HttpURLConnection conn = null;
+        try {
+            for (int hop = 0; hop < 8; hop++) {
+                conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(10_000);
+                conn.setReadTimeout(20_000);
+                conn.setRequestProperty("User-Agent", "Shengyu-Android");
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String location = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (location == null || location.isEmpty()) throw new IOException("下载重定向无效");
+                    currentUrl = new URL(new URL(currentUrl), location).toString();
+                    continue;
+                }
+                if (code != 200) throw new IOException("下载失败 (HTTP " + code + ")");
+                long total = conn.getContentLengthLong();
+                long downloaded = 0L;
+                byte[] magic = new byte[2];
+                int magicRead = 0;
+                try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
+                    byte[] buf = new byte[16 * 1024];
+                    int n;
+                    long lastReport = 0L;
+                    while ((n = in.read(buf)) >= 0) {
+                        if (Thread.currentThread().isInterrupted()) throw new IOException("下载已取消");
+                        if (magicRead < 2) {
+                            int copy = Math.min(2 - magicRead, n);
+                            System.arraycopy(buf, 0, magic, magicRead, copy);
+                            magicRead += copy;
+                        }
+                        out.write(buf, 0, n);
+                        downloaded += n;
+                        long now = System.currentTimeMillis();
+                        if (progress != null && (now - lastReport >= 120L || (total > 0 && downloaded >= total))) {
+                            lastReport = now;
+                            progress.onProgress(downloaded, total);
+                        }
+                    }
+                }
+                if (downloaded < 100 * 1024 || magicRead < 2 || magic[0] != 'P' || magic[1] != 'K') {
+                    part.delete();
+                    throw new IOException("下载文件不是有效的 APK 安装包");
+                }
+                if (target.exists()) target.delete();
+                if (!part.renameTo(target)) throw new IOException("保存安装包失败");
+                if (progress != null) progress.onProgress(downloaded, downloaded);
+                return target;
+            }
+            throw new IOException("下载重定向次数过多");
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 

@@ -2297,13 +2297,30 @@ public final class MainActivity extends Activity {
             noteView.setPadding(dp(14), dp(12), dp(14), dp(12));
             noteView.setBackground(shape(panelMuted, 14));
             content.addView(noteView, matchWrap());
-            gap(content, 18);
+            gap(content, 14);
+
+            LinearLayout progressWrap = column();
+            progressWrap.setVisibility(View.GONE);
+            TextView progressText = single("正在准备下载…", 12.5f, muted, false);
+            progressWrap.addView(progressText, matchWrap());
+            gap(progressWrap, 6);
+            ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(100);
+            bar.setProgressTintList(ColorStateList.valueOf(accent));
+            bar.setProgressBackgroundTintList(ColorStateList.valueOf(panelMuted));
+            progressWrap.addView(bar, sized(-1, 6));
+            content.addView(progressWrap, matchWrap());
+            gap(content, 14);
+
+            final java.io.File[] downloadedApk = {null};
+            final java.util.concurrent.Future<?>[] downloadTask = {null};
 
             LinearLayout actions = row();
             TextView later = label("暂不更新", 14, muted, true);
             later.setGravity(Gravity.CENTER);
             later.setBackground(outline(surface, 14, line));
             later.setOnClickListener(v -> {
+                if (downloadTask[0] != null) downloadTask[0].cancel(true);
                 getPreferences(MODE_PRIVATE).edit().putString(SKIPPED_UPDATE_KEY, release.versionName()).apply();
                 dialog.dismiss();
             });
@@ -2311,16 +2328,99 @@ public final class MainActivity extends Activity {
             laterLp.rightMargin = dp(10);
             actions.addView(later, laterLp);
 
-            TextView download = label("前往下载更新", 14, onAccent, true);
+            TextView download = label("立即下载更新", 14, onAccent, true);
             download.setGravity(Gravity.CENTER);
             download.setBackground(shape(accent, 14));
             download.setOnClickListener(v -> {
-                dialog.dismiss();
-                openExternalUrl(release.bestUrl());
+                if (downloadedApk[0] != null && downloadedApk[0].isFile()) {
+                    launchApkInstaller(downloadedApk[0]);
+                    return;
+                }
+                String apkUrl = release.downloadUrl();
+                if (apkUrl == null || apkUrl.isEmpty() || !apkUrl.endsWith(".apk")) {
+                    dialog.dismiss();
+                    openExternalUrl(release.bestUrl());
+                    return;
+                }
+                download.setEnabled(false);
+                download.setAlpha(0.65f);
+                download.setText("正在下载…");
+                progressWrap.setVisibility(View.VISIBLE);
+                bar.setIndeterminate(true);
+                progressText.setText("正在连接下载服务器…");
+                downloadTask[0] = tasks.submit(() -> {
+                    try {
+                        java.io.File file = UpdateChecker.downloadApk(this, apkUrl, release.versionName(), (got, total) ->
+                                runOnUiThread(() -> {
+                                    if (!dialog.isShowing() || isDestroyed()) return;
+                                    if (total > 0) {
+                                        int pct = (int) Math.min(100L, got * 100L / total);
+                                        bar.setIndeterminate(false);
+                                        bar.setProgress(pct);
+                                        progressText.setText(String.format(Locale.ROOT,
+                                                "正在下载 %d%% · %s / %s", pct,
+                                                AudioDiskCache.formatBytes(got), AudioDiskCache.formatBytes(total)));
+                                    } else {
+                                        bar.setIndeterminate(true);
+                                        progressText.setText("已下载 " + AudioDiskCache.formatBytes(got));
+                                    }
+                                }));
+                        runOnUiThread(() -> {
+                            if (isDestroyed() || isFinishing()) return;
+                            downloadedApk[0] = file;
+                            bar.setIndeterminate(false);
+                            bar.setProgress(100);
+                            progressText.setText("下载完成，点击立即安装");
+                            download.setEnabled(true);
+                            download.setAlpha(1f);
+                            download.setText("立即安装");
+                            launchApkInstaller(file);
+                        });
+                    } catch (Exception err) {
+                        runOnUiThread(() -> {
+                            if (!dialog.isShowing() || isDestroyed()) return;
+                            bar.setIndeterminate(false);
+                            bar.setProgress(0);
+                            String msg = err.getMessage();
+                            progressText.setText("下载失败：" + (msg == null || msg.isEmpty() ? "请检查网络或改用浏览器下载" : msg));
+                            download.setEnabled(true);
+                            download.setAlpha(1f);
+                            download.setText("重试下载");
+                        });
+                    }
+                });
             });
             actions.addView(download, new LinearLayout.LayoutParams(0, dp(46), 1.35f));
             content.addView(actions, matchWrap());
+
+            gap(content, 10);
+            TextView browserFallback = single("改用系统浏览器下载", 12.5f, muted, false);
+            browserFallback.setGravity(Gravity.CENTER);
+            browserFallback.setPadding(dp(8), dp(6), dp(8), dp(4));
+            browserFallback.setOnClickListener(v -> {
+                if (downloadTask[0] != null) downloadTask[0].cancel(true);
+                dialog.dismiss();
+                openExternalUrl(release.bestUrl());
+            });
+            content.addView(browserFallback, matchWrap());
         });
+    }
+
+    private void launchApkInstaller(java.io.File apkFile) {
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, "请允许「声屿音乐」安装未知应用后返回点击「立即安装」", Toast.LENGTH_LONG).show();
+            try {
+                Intent perm = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.parse("package:" + getPackageName()));
+                startActivity(perm);
+            } catch (Exception ignored) {}
+            return;
+        }
+        try {
+            startActivity(UpdateChecker.installIntent(this, apkFile));
+        } catch (Exception e) {
+            Toast.makeText(this, "无法拉起系统安装器，请改用浏览器下载", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void openExternalUrl(String url) {
