@@ -17,19 +17,25 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Lightweight GitHub update checker (zero third-party dependencies).
- * Checks the repository's version.json on main first, then falls back to
- * GitHub Releases API, and picks whichever advertises a newer version.
+ * Lightweight update checker (zero third-party dependencies).
+ * Queries the mainland-direct Cloudflare Worker proxy first (5s timeout),
+ * and falls back to GitHub version.json / Releases API only if primary fails.
  */
 final class UpdateChecker {
-    static final String VERSION_JSON_URL =
+    static final String PRIMARY_VERSION_JSON_URL =
+            "https://dl.chenzijian.cn/shengyu/version.json";
+    static final String GITHUB_VERSION_JSON_URL =
             "https://raw.githubusercontent.com/Jianzichen/shengyu/main/version.json";
     static final String GITHUB_RELEASE_API_URL =
             "https://api.github.com/repos/Jianzichen/shengyu/releases/latest";
     static final String REPO_HOME_URL = "https://github.com/Jianzichen/shengyu";
 
     private static final int CONNECT_TIMEOUT_MS = 5_000;
-    private static final int READ_TIMEOUT_MS = 6_000;
+    private static final int READ_TIMEOUT_MS = 5_000;
+
+    interface Fetcher {
+        String get(String url) throws IOException;
+    }
 
     record Release(long versionCode, String versionName, String notes, String downloadUrl, String pageUrl) {
         String bestUrl() {
@@ -128,16 +134,27 @@ final class UpdateChecker {
     private UpdateChecker() {}
 
     static Release checkLatest() throws IOException {
-        Release fromManifest = null;
-        Release fromGithub = null;
+        return checkLatest(UpdateChecker::fetchText);
+    }
+
+    static Release checkLatest(Fetcher fetcher) throws IOException {
         IOException lastError = null;
         try {
-            fromManifest = parseManifestJson(fetchText(VERSION_JSON_URL));
+            Release primary = parseManifestJson(fetcher.get(PRIMARY_VERSION_JSON_URL));
+            if (primary != null) return primary;
+        } catch (IOException | JSONException e) {
+            if (e instanceof IOException io) lastError = io;
+        }
+
+        Release fromManifest = null;
+        Release fromGithub = null;
+        try {
+            fromManifest = parseManifestJson(fetcher.get(GITHUB_VERSION_JSON_URL));
         } catch (IOException | JSONException e) {
             if (e instanceof IOException io) lastError = io;
         }
         try {
-            fromGithub = parseGithubReleaseJson(fetchText(GITHUB_RELEASE_API_URL));
+            fromGithub = parseGithubReleaseJson(fetcher.get(GITHUB_RELEASE_API_URL));
         } catch (IOException | JSONException e) {
             if (e instanceof IOException io) lastError = io;
         }

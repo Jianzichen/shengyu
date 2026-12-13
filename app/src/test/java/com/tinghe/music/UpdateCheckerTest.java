@@ -40,4 +40,42 @@ public class UpdateCheckerTest {
         assertEquals("新特性", release.notes());
         assertEquals("https://github.com/Jianzichen/shengyu/releases/download/v0.9.0/shengyu-0.9.0-release.apk", release.bestUrl());
     }
+
+    @Test
+    public void usesPrimaryDirectUrlWithoutTouchingGithubWhenReachable() throws Exception {
+        java.util.List<String> requested = new java.util.ArrayList<>();
+        UpdateChecker.Release release = UpdateChecker.checkLatest(url -> {
+            requested.add(url);
+            if (UpdateChecker.PRIMARY_VERSION_JSON_URL.equals(url)) {
+                return "{\"versionCode\":56,\"versionName\":\"2.0.4\",\"notes\":\"直连更新\",\"downloadUrl\":\"https://dl.chenzijian.cn/shengyu/latest.apk\",\"pageUrl\":\"https://github.com/Jianzichen/shengyu/releases/latest\"}";
+            }
+            throw new java.io.IOException("Should not call fallback when primary succeeds");
+        });
+        assertNotNull(release);
+        assertEquals(56L, release.versionCode());
+        assertEquals("2.0.4", release.versionName());
+        assertEquals("https://dl.chenzijian.cn/shengyu/latest.apk", release.downloadUrl());
+        assertEquals(java.util.List.of(UpdateChecker.PRIMARY_VERSION_JSON_URL), requested);
+    }
+
+    @Test
+    public void fallsBackToGithubWhenPrimaryUnreachable() throws Exception {
+        java.util.List<String> requested = new java.util.ArrayList<>();
+        UpdateChecker.Release release = UpdateChecker.checkLatest(url -> {
+            requested.add(url);
+            if (UpdateChecker.PRIMARY_VERSION_JSON_URL.equals(url)) {
+                throw new java.net.SocketTimeoutException("primary timeout");
+            }
+            if (UpdateChecker.GITHUB_VERSION_JSON_URL.equals(url)) {
+                return "{\"versionCode\":55,\"versionName\":\"2.0.3\",\"notes\":\"GitHub 兜底\",\"downloadUrl\":\"https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.3-release.apk\"}";
+            }
+            throw new java.io.IOException("api rate limited");
+        });
+        assertNotNull(release);
+        assertEquals(55L, release.versionCode());
+        assertEquals("2.0.3", release.versionName());
+        assertEquals("https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.3-release.apk", release.downloadUrl());
+        assertTrue(requested.contains(UpdateChecker.PRIMARY_VERSION_JSON_URL));
+        assertTrue(requested.contains(UpdateChecker.GITHUB_VERSION_JSON_URL));
+    }
 }
