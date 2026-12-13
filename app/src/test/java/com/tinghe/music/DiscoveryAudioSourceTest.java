@@ -65,7 +65,8 @@ public class DiscoveryAudioSourceTest {
             assertNotNull(limitedTitle);
             assertNotNull(normalTitle);
             assertEquals(normalTitle.getCurrentTextColor(), limitedTitle.getCurrentTextColor());
-            View row = (View) limitedTitle.getParent().getParent();
+            View row = limitedTitle;
+            while (!row.hasOnClickListeners() && row.getParent() instanceof View parent) row = parent;
             assertTrue(row.isEnabled());
             assertTrue(row.hasOnClickListeners());
         } finally {

@@ -97,6 +97,8 @@ public final class MainActivity extends Activity {
 
     private enum Page { MAIN, PLAYER, APPEARANCE, CHART, CHARTS, RECOMMENDATIONS, DISCOVER_PLAYLIST, FAVORITES, CATEGORY }
     private record PageReturn(Page page, int scroll) {}
+    private record SongRowBinding(Catalog.Song song, LinearLayout row, TextView titleView, PlayingEqView eq,
+                                  int baseBg, boolean enabled, boolean hasSwipeWrap) {}
 
     private static final String THEME_KEY = "theme";
     private static final String SONOS_ADDRESS_KEY = "sonosAddress";
@@ -126,6 +128,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService lyricsPool = Executors.newFixedThreadPool(2);
     private final Map<CoverArt.Thumbnail, List<WeakReference<ImageView>>> pendingArtwork = new HashMap<>();
     private final Map<ImageView, CoverArt.Thumbnail> artworkToLoad = new WeakHashMap<>();
+    private final List<SongRowBinding> browseRowBindings = new ArrayList<>();
+    private final List<SongRowBinding> overlayRowBindings = new ArrayList<>();
     private final Runnable artworkPrefetch = this::loadVisibleArtwork;
     private final List<Catalog.Song> favorites = new ArrayList<>();
     private final Map<Charts.Chart, ChartCache> chartCache = new HashMap<>();
@@ -462,6 +466,9 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         chartRefreshCheck.run();
+        if (page != Page.PLAYER && now != null && now.song() != null) {
+            syncVisibleSongRows(true);
+        }
     }
 
     @Override protected void onStop() {
@@ -659,10 +666,12 @@ public final class MainActivity extends Activity {
         });
         dockPlay.setGlyphSize(19);
         dockPlay.setVisibility(View.GONE);
+        attachPressSpring(dockPlay);
         dockRow.addView(dockPlay, sized(38, 38));
         dockNext = icon("next", "下一首", ink, () -> { if (playback != null) playback.step(1); });
         dockNext.setGlyphSize(19);
         dockNext.setVisibility(View.GONE);
+        attachPressSpring(dockNext);
         dockRow.addView(dockNext, sized(38, 38));
         dockCast = null;
         dock.addView(dockRow, new FrameLayout.LayoutParams(-1, dp(58)));
@@ -833,11 +842,33 @@ public final class MainActivity extends Activity {
             chartGeneration++;
             cancelChartPlay();
         }
+        boolean switchedTab = (tab != selected);
         pageHistory.clear();
         tab = selected;
         page = Page.MAIN;
         browsePageScroll.scrollTo(0, 0);
         render();
+        if (switchedTab) {
+            Glyph activeIcon = tabIcons != null && selected.ordinal() < tabIcons.length ? tabIcons[selected.ordinal()] : null;
+            if (activeIcon != null) {
+                activeIcon.animate().cancel();
+                activeIcon.setScaleX(0.80f);
+                activeIcon.setScaleY(0.80f);
+                activeIcon.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(240L)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(2.5f))
+                        .start();
+            }
+            if (browseBody != null) {
+                browseBody.animate().cancel();
+                browseBody.setTranslationY(dp(8));
+                browseBody.setAlpha(0.82f);
+                browseBody.animate().translationY(0f).alpha(1f)
+                        .setDuration(190L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                        .start();
+            }
+        }
         refreshStaleChart();
     }
 
@@ -996,6 +1027,7 @@ public final class MainActivity extends Activity {
     private void render() {
         selectPageViews();
         body.removeAllViews();
+        (body == browseBody ? browseRowBindings : overlayRowBindings).clear();
         body.setGravity(Gravity.TOP | Gravity.START);
         body.setClipChildren(false);
         body.setClipToPadding(false);
@@ -2000,14 +2032,53 @@ public final class MainActivity extends Activity {
     private void enter(Page target) {
         pushPage(target);
         render();
-        if (target == Page.PLAYER && overlayLayout != null) {
-            overlayLayout.setTranslationY(dp(44));
-            overlayLayout.setAlpha(0f);
-            overlayLayout.animate().translationY(0f).alpha(1f)
-                    .setDuration(240L)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                    .start();
+        if (overlayLayout != null) {
+            overlayLayout.animate().cancel();
+            if (target == Page.PLAYER) {
+                overlayLayout.setTranslationX(0f);
+                overlayLayout.setTranslationY(dp(110));
+                overlayLayout.setAlpha(0f);
+                overlayLayout.animate().translationY(0f).alpha(1f)
+                        .setDuration(280L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2.2f))
+                        .start();
+                if (playerCover != null) {
+                    playerCover.setScaleX(0.92f);
+                    playerCover.setScaleY(0.92f);
+                    playerCover.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(320L)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                            .start();
+                }
+            } else {
+                overlayLayout.setTranslationY(0f);
+                overlayLayout.setTranslationX(dp(34));
+                overlayLayout.setAlpha(0.65f);
+                overlayLayout.animate().translationX(0f).alpha(1f)
+                        .setDuration(220L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                        .start();
+                if (now != null && now.song() != null) {
+                    syncVisibleSongRows(true);
+                }
+            }
         }
+    }
+
+    private void attachPressSpring(View view) {
+        if (view == null) return;
+        view.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN ->
+                        v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90L)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                case android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(190L)
+                                .setInterpolator(new android.view.animation.OvershootInterpolator(1.8f)).start();
+                default -> {}
+            }
+            return false;
+        });
     }
 
     private void pushPage(Page target) {
@@ -4314,14 +4385,47 @@ public final class MainActivity extends Activity {
             }
             if (destination == Page.MAIN) {
                 returnToBrowse();
+                if (browseLayout != null) {
+                    browseLayout.animate().cancel();
+                    if (leaving == Page.PLAYER) {
+                        browseLayout.setScaleX(0.985f);
+                        browseLayout.setScaleY(0.985f);
+                        browseLayout.setAlpha(0.88f);
+                        browseLayout.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                                .setDuration(200L)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                                .start();
+                    } else {
+                        browseLayout.setTranslationX(-dp(14));
+                        browseLayout.setAlpha(0.90f);
+                        browseLayout.animate().translationX(0f).alpha(1f)
+                                .setDuration(180L)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                                .start();
+                    }
+                }
+                if (leaving == Page.PLAYER) syncVisibleSongRows(true);
                 browsePageScroll.post(this::refreshStaleChart);
             } else {
                 page = destination;
                 render();
-                int scroll = previous.scroll();
-                overlayPageScroll.post(() -> {
-                    if (page == destination) overlayPageScroll.scrollTo(0, scroll);
-                });
+                if (overlayLayout != null) {
+                    overlayLayout.animate().cancel();
+                    overlayLayout.setTranslationX(-dp(14));
+                    overlayLayout.setAlpha(0.90f);
+                    overlayLayout.animate().translationX(0f).alpha(1f)
+                            .setDuration(180L)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                            .start();
+                }
+                if (leaving == Page.PLAYER) {
+                    syncVisibleSongRows(true);
+                } else {
+                    int scroll = previous.scroll();
+                    overlayPageScroll.post(() -> {
+                        if (page == destination) overlayPageScroll.scrollTo(0, scroll);
+                    });
+                }
             }
         } else if (tab == Tab.SEARCH && activeRemoteList != null) {
             openTab(Tab.SEARCH);
@@ -4346,6 +4450,7 @@ public final class MainActivity extends Activity {
 
     private void songsInto(LinearLayout container, List<Catalog.Song> list, List<Integer> ranks,
                            PlaybackOrder.Mode mode, PlaylistLibrary.Playlist owner, List<Catalog.Song> queue, int rowBg) {
+        List<SongRowBinding> targetBindings = (body == browseBody) ? browseRowBindings : overlayRowBindings;
         for (int i = 0; i < list.size(); i++) {
             int index = i;
             Catalog.Song song = list.get(i);
@@ -4368,19 +4473,17 @@ public final class MainActivity extends Activity {
             boolean isCurrentlyPlaying = isCurrentSong && now.state() == PlaybackState.STATE_PLAYING;
             LinearLayout details = column();
             details.setGravity(Gravity.CENTER_VERTICAL);
-            if (isCurrentSong) {
-                LinearLayout titleRow = row();
-                titleRow.setGravity(Gravity.CENTER_VERTICAL);
-                PlayingEqView eq = new PlayingEqView(this, accent);
-                eq.setPlaying(isCurrentlyPlaying);
-                LinearLayout.LayoutParams eqLp = sized(14, 14);
-                eqLp.rightMargin = dp(6);
-                titleRow.addView(eq, eqLp);
-                titleRow.addView(single(track.title(), 15, accent, true), weight());
-                details.addView(titleRow, matchWrap());
-            } else {
-                details.addView(single(track.title(), 15, enabled ? ink : muted, true));
-            }
+            LinearLayout titleRow = row();
+            titleRow.setGravity(Gravity.CENTER_VERTICAL);
+            PlayingEqView eq = new PlayingEqView(this, accent);
+            eq.setPlaying(isCurrentlyPlaying);
+            eq.setVisibility(isCurrentSong ? View.VISIBLE : View.GONE);
+            LinearLayout.LayoutParams eqLp = sized(14, 14);
+            eqLp.rightMargin = dp(6);
+            titleRow.addView(eq, eqLp);
+            TextView titleView = single(track.title(), 15, isCurrentSong ? accent : (enabled ? ink : muted), true);
+            titleRow.addView(titleView, weight());
+            details.addView(titleRow, matchWrap());
             gap(details, 3);
             LinearLayout subRow = row();
             subRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -4406,6 +4509,7 @@ public final class MainActivity extends Activity {
             Glyph more = icon("more", "歌曲选项", muted, () -> songOptions(song, owner));
             if (!enabled && owner == null && page != Page.FAVORITES) more.setVisibility(View.INVISIBLE);
             line.addView(more, sized(42, 46));
+            boolean hasSwipeWrap = owner != null || page == Page.FAVORITES;
             int effectiveRowBg = isCurrentSong ? soft : rowBg;
             if (enabled) {
                 line.setBackground(ripple(effectiveRowBg, 13));
@@ -4415,14 +4519,14 @@ public final class MainActivity extends Activity {
                 cover.setAlpha(.45f);
             }
             if (owner != null) {
-                line.setBackgroundColor(rowBg);
+                line.setBackgroundColor(effectiveRowBg);
                 container.addView(new SwipeRevealLayout(this, line, "移除", dangerColor, Color.WHITE, () -> {
                     library.remove(owner, song);
                     render();
                     Toast.makeText(this, "已从歌单移除", Toast.LENGTH_SHORT).show();
                 }), matchWrap());
             } else if (page == Page.FAVORITES) {
-                line.setBackgroundColor(rowBg);
+                line.setBackgroundColor(effectiveRowBg);
                 container.addView(new SwipeRevealLayout(this, line, "取消收藏", dangerColor, Color.WHITE, () -> {
                     toggleFavorite(song);
                     Toast.makeText(this, "已取消收藏", Toast.LENGTH_SHORT).show();
@@ -4430,10 +4534,65 @@ public final class MainActivity extends Activity {
             } else {
                 container.addView(line, matchWrap());
             }
+            targetBindings.add(new SongRowBinding(song, line, titleView, eq, rowBg, enabled, hasSwipeWrap));
             if (i + 1 < list.size()) {
                 gap(container, 2);
             }
         }
+    }
+
+    private void syncVisibleSongRows(boolean scrollToActive) {
+        Catalog.Song currentSong = now == null ? null : now.song();
+        boolean playing = now != null && now.state() == PlaybackState.STATE_PLAYING;
+        updateRowBindings(browseRowBindings, currentSong, playing);
+        updateRowBindings(overlayRowBindings, currentSong, playing);
+        if (scrollToActive && currentSong != null && page != Page.PLAYER && pageScroll != null) {
+            List<SongRowBinding> visible = (page == Page.MAIN) ? browseRowBindings : overlayRowBindings;
+            scrollToActiveRow(visible, currentSong);
+        }
+    }
+
+    private void updateRowBindings(List<SongRowBinding> bindings, Catalog.Song currentSong, boolean playing) {
+        for (SongRowBinding b : bindings) {
+            boolean isCurrent = currentSong != null && Catalog.sameSong(currentSong, b.song());
+            boolean isPlaying = isCurrent && playing;
+            b.eq().setVisibility(isCurrent ? View.VISIBLE : View.GONE);
+            b.eq().setPlaying(isPlaying);
+            b.titleView().setTextColor(isCurrent ? accent : (b.enabled() ? ink : muted));
+            int effectiveBg = isCurrent ? soft : b.baseBg();
+            if (b.hasSwipeWrap()) {
+                b.row().setBackgroundColor(effectiveBg);
+            } else if (b.enabled()) {
+                b.row().setBackground(ripple(effectiveBg, 13));
+            }
+        }
+    }
+
+    private void scrollToActiveRow(List<SongRowBinding> bindings, Catalog.Song currentSong) {
+        SongRowBinding match = null;
+        for (SongRowBinding b : bindings) {
+            if (Catalog.sameSong(currentSong, b.song())) {
+                match = b;
+                break;
+            }
+        }
+        if (match == null) return;
+        final View targetRow = match.row();
+        final ScrollView scroller = pageScroll;
+        final LinearLayout contentRoot = body;
+        scroller.post(() -> {
+            if (isDestroyed() || page == Page.PLAYER || !targetRow.isAttachedToWindow()) return;
+            int y = 0;
+            View cur = targetRow;
+            while (cur != null && cur != contentRoot && cur.getParent() instanceof View parent) {
+                y += cur.getTop();
+                cur = parent;
+            }
+            if (cur != contentRoot) return;
+            int viewportH = scroller.getHeight();
+            int targetY = Math.max(0, y - viewportH / 3);
+            scroller.smoothScrollTo(0, targetY);
+        });
     }
 
     private FrameLayout artwork(int radius) {
@@ -4752,6 +4911,12 @@ public final class MainActivity extends Activity {
             renderQueueRows();
         }
         if (track != null) prefetchLyrics(track);
+        boolean songChanged = previous == null || previous.song() == null || snapshot.song() == null
+                || !Catalog.sameSong(previous.song(), snapshot.song());
+        boolean stateChanged = previous == null || previous.state() != snapshot.state();
+        if (songChanged || stateChanged) {
+            syncVisibleSongRows(songChanged);
+        }
         if (page == Page.PLAYER) {
             if (track != null && playerTitle == null) render();
             else updatePlayer();
@@ -5046,6 +5211,9 @@ public final class MainActivity extends Activity {
         playerPrevious.setGlyphSize(26);
         playerNext.setGlyphSize(26);
         playerPlay.setBackground(ripple(pInk, 99));
+        attachPressSpring(playerPlay);
+        attachPressSpring(playerPrevious);
+        attachPressSpring(playerNext);
         controls.setClipChildren(false);
         controls.setClipToPadding(false);
         int playSize = compact ? 58 : 64;
@@ -5679,11 +5847,33 @@ public final class MainActivity extends Activity {
         View hide = lyricsMode ? playerCoverStage : playerLyricsContainer;
         hide.animate().cancel();
         show.animate().cancel();
-        hide.animate().alpha(0f).setDuration(170).withEndAction(() ->
-                hide.setVisibility(View.GONE)).start();
-        show.setAlpha(0f);
-        show.setVisibility(View.VISIBLE);
-        show.animate().alpha(1f).setDuration(200).start();
+        if (lyricsMode) {
+            hide.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(180L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                    .withEndAction(() -> {
+                        hide.setVisibility(View.GONE);
+                        hide.setScaleX(1f);
+                        hide.setScaleY(1f);
+                    }).start();
+            show.setAlpha(0f);
+            show.setTranslationY(dp(16));
+            show.setVisibility(View.VISIBLE);
+            show.animate().alpha(1f).translationY(0f).setDuration(240L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+        } else {
+            hide.animate().alpha(0f).translationY(dp(10)).setDuration(170L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                    .withEndAction(() -> {
+                        hide.setVisibility(View.GONE);
+                        hide.setTranslationY(0f);
+                    }).start();
+            show.setAlpha(0f);
+            show.setScaleX(0.94f);
+            show.setScaleY(0.94f);
+            show.setVisibility(View.VISIBLE);
+            show.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+        }
         if (lyricsMode && now != null && now.track() != null) {
             ensureLyricsLoaded(now.track());
             if (playerLyricsView != null) playerLyricsView.setPosition(now.position());
@@ -5738,10 +5928,22 @@ public final class MainActivity extends Activity {
         boolean casting = now.output() != null;
         boolean playing = now.state() == PlaybackState.STATE_PLAYING;
         if (now.artwork() != playerArtwork) {
+            boolean hadPreviousArt = playerArtwork != null;
             playerArtwork = now.artwork();
             if (playerArt != null) playerArt.setImageBitmap(playerArtwork);
             if (playerLyricsArt != null) playerLyricsArt.setImageBitmap(playerArtwork);
             if (playerBackdrop != null) playerBackdrop.setArtwork(playerArtwork, accent);
+            if (hadPreviousArt && playerCover != null && !playerLyricsMode) {
+                playerCover.animate().cancel();
+                float targetScale = playing ? 1f : 0.90f;
+                playerCover.setScaleX(targetScale * 0.95f);
+                playerCover.setScaleY(targetScale * 0.95f);
+                playerCover.setAlpha(0.78f);
+                playerCover.animate().scaleX(targetScale).scaleY(targetScale).alpha(1f)
+                        .setDuration(240L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                        .start();
+            }
         }
         if (playerBackdrop != null) {
             playerBackdrop.setPlaying(playing);
@@ -5923,10 +6125,22 @@ public final class MainActivity extends Activity {
 
     private void toggleFavorite(Catalog.Song song) {
         int stored = favoriteIndex(song);
+        boolean added = stored < 0;
         if (stored >= 0) favorites.remove(stored);
         else favorites.add(0, song);
         saveFavorites();
-        if (page == Page.PLAYER) updatePlayer();
+        if (page == Page.PLAYER) {
+            updatePlayer();
+            if (added && playerFavorite != null) {
+                playerFavorite.animate().cancel();
+                playerFavorite.setScaleX(0.76f);
+                playerFavorite.setScaleY(0.76f);
+                playerFavorite.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(280L)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(3.2f))
+                        .start();
+            }
+        }
         if (page == Page.FAVORITES) renderKeepingScroll();
         else if (tab == Tab.MINE) refreshBrowse();
     }

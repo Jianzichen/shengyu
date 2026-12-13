@@ -6,12 +6,12 @@
 
 A native Android music player crafted for login-free unified multi-platform listening, instant source fallback, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-2.0.2-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.0.3-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v2.0.2)](https://github.com/Jianzichen/shengyu/releases/latest)
+[Download Latest Release APK (v2.0.3)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 
@@ -48,7 +48,7 @@ A native Android music player crafted for login-free unified multi-platform list
 
 Install directly on Android 8.0+ devices (`app.shengyu.music`):
 
-- **[Download Latest Release on GitHub Releases (v2.0.2)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v2.0.2` · `versionCode 54`)
+- **[Download Latest Release on GitHub Releases (v2.0.3)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v2.0.3` · `versionCode 55`)
 
 ---
 
