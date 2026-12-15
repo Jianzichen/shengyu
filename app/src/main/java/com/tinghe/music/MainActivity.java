@@ -2407,33 +2407,33 @@ public final class MainActivity extends Activity {
                     launchApkInstaller(downloadedApk[0]);
                     return;
                 }
-                String apkUrl = release.downloadUrl();
-                if (apkUrl == null || apkUrl.isEmpty() || !apkUrl.endsWith(".apk")) {
+                if (release.candidateDownloadUrls().isEmpty()) {
                     dialog.dismiss();
                     openExternalUrl(release.bestUrl());
                     return;
                 }
                 download.setEnabled(false);
                 download.setAlpha(0.65f);
-                download.setText("正在下载…");
+                download.setText("正在测速…");
                 progressWrap.setVisibility(View.VISIBLE);
                 bar.setIndeterminate(true);
-                progressText.setText("正在连接下载服务器…");
+                progressText.setText("正在多源测速选择最快线路…");
                 downloadTask[0] = tasks.submit(() -> {
                     try {
-                        java.io.File file = UpdateChecker.downloadApk(this, apkUrl, release.versionName(), (got, total) ->
+                        java.io.File file = UpdateChecker.downloadApk(this, release, (got, total, stage) ->
                                 runOnUiThread(() -> {
                                     if (!dialog.isShowing() || isDestroyed()) return;
-                                    if (total > 0) {
+                                    if (total > 0 && got > 0) {
                                         int pct = (int) Math.min(100L, got * 100L / total);
                                         bar.setIndeterminate(false);
                                         bar.setProgress(pct);
+                                        download.setText(pct >= 100 ? "正在校验…" : ("下载中 " + pct + "%"));
                                         progressText.setText(String.format(Locale.ROOT,
-                                                "正在下载 %d%% · %s / %s", pct,
+                                                "%s %d%% · %s / %s", stage, pct,
                                                 AudioDiskCache.formatBytes(got), AudioDiskCache.formatBytes(total)));
                                     } else {
                                         bar.setIndeterminate(true);
-                                        progressText.setText("已下载 " + AudioDiskCache.formatBytes(got));
+                                        progressText.setText(stage);
                                     }
                                 }));
                         runOnUiThread(() -> {

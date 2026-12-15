@@ -1,7 +1,14 @@
 {
-  "versionCode": 56,
-  "versionName": "2.0.4",
-  "notes": "1. 更新检查主地址切换为国内直连通道（dl.chenzijian.cn），免代理秒查版本并支持应用内高速下载与拉起安装\n2. 保留 GitHub version.json 与 Releases API 自动兜底（主源 5 秒超时自动切换）",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.4-release.apk",
-  "pageUrl": "https://github.com/Jianzichen/shengyu/releases/latest"
+  "versionCode": 57,
+  "versionName": "2.0.5",
+  "sha256": "d197f7b7b900a0d6dcf44ebdf214b9a2291a220c28d75469a67316f18afc41e7",
+  "originUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.5-release.apk",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.5-release.apk",
+  "mirrors": [
+    "https://dl.chenzijian.cn/shengyu/shengyu-2.0.5-release.apk",
+    "https://gh-proxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.5-release.apk",
+    "https://mirror.ghproxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.0.5-release.apk"
+  ],
+  "pageUrl": "https://github.com/Jianzichen/shengyu/releases/latest",
+  "notes": "1. 升级应用内更新引擎：支持远程镜像多源并发测速竞速 + 4 线程 HTTP Range 分片加速下载\n2. 首 128KB 测速分片直接复用不浪费流量；下载后强制校验 SHA-256 与同证书签名，异常自动丢弃换源"
 }
