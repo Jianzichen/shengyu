@@ -3347,6 +3347,24 @@ public final class MainActivity extends Activity {
             address.setError("剪贴板里没有有效的脚本地址");
         }
     }
+
+    private void pastePlaylistLink(EditText input) {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        var clip = cm == null ? null : cm.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) {
+            input.setError("剪贴板为空");
+            return;
+        }
+        CharSequence content = clip.getItemAt(0).coerceToText(this);
+        String text = content == null ? "" : content.toString().trim();
+        if (text.isEmpty()) {
+            input.setError("剪贴板为空");
+            return;
+        }
+        input.setText(text);
+        input.setError(null);
+        input.setSelection(text.length());
+    }
     private EditText sourceField(String hint, int type) {
         EditText input = new EditText(this);
         input.setSingleLine(true);
@@ -7009,7 +7027,7 @@ public final class MainActivity extends Activity {
             LinearLayout fieldRow = row();
             EditText input = sourceField("粘贴歌单链接或分享文案…", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
             fieldRow.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1));
-            TextView paste = pill("粘贴", () -> pasteSourceAddress(input));
+            TextView paste = pill("粘贴", () -> pastePlaylistLink(input));
             paste.setTextColor(accent);
             paste.setBackground(ripple(soft, 12));
             LinearLayout.LayoutParams pasteLp = sized(58, 48);

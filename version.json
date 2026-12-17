@@ -1,14 +1,14 @@
 {
-  "versionCode": 58,
-  "versionName": "2.1.0",
-  "sha256": "10d70630df8a573c4d9ada7595417470467c5809c2da9e4658ac98859eb0396d",
-  "originUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.0-release.apk",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.0-release.apk",
+  "versionCode": 59,
+  "versionName": "2.1.1",
+  "sha256": "89554465b4abf91aee43848fa8b3464d92c612487e412a1300d0a8cf0f77a02d",
+  "originUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.1-release.apk",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.1-release.apk",
   "mirrors": [
-    "https://dl.chenzijian.cn/shengyu/shengyu-2.1.0-release.apk",
-    "https://gh-proxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.0-release.apk",
-    "https://mirror.ghproxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.0-release.apk"
+    "https://dl.chenzijian.cn/shengyu/shengyu-2.1.1-release.apk",
+    "https://gh-proxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.1-release.apk",
+    "https://mirror.ghproxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.1-release.apk"
   ],
   "pageUrl": "https://github.com/Jianzichen/shengyu/releases/latest",
-  "notes": "1. 新增端侧免登录个性推荐：发现页「为你推荐」每日 25 首、「私人漫游」无限电台、「以此曲开启漫游」、两级不喜欢屏蔽与设置页口味画像管理\n2. 释放外部歌单链接导入（网易云/QQ/酷我）、新增本地 JSON 一键备份与恢复、歌单内实时筛选与排序\n3. 新增零依赖系统原生均衡器 EQ（6 预设 + 5 段推子 + 低音增强）与真实音频规格展示\n4. 补齐「下一首播放」与播放队列完整编辑（置顶/移出/存为歌单/清空/自动漫游）\n5. 歌词交互与流畅度全面升级：轻点任意行直跳、OverScroller 惯性滑行与回弹、挂载 ±0.5s 偏移与译文开关\n6. 播放页支持封面左右滑切歌与全区下拉收起、64×64 离屏低耗流光优化、发现页入口实时声波动效与正在播放卡片置顶、底部导航滑动切页及全局图标与触控尺寸统一精修"
+  "notes": "1. 修复「外部歌单链接导入」弹窗点击「粘贴」按钮误按洛雪脚本地址校验并提示「剪贴板里没有有效的脚本地址」的问题，现直接支持粘贴完整歌单分享文案与短链\n2. 同步修正粘贴空剪贴板提示文案为「剪贴板为空」"
 }
