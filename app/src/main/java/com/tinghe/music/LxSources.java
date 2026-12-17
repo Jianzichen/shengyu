@@ -160,26 +160,32 @@ final class LxSources {
                 if (caps.has(PLATFORM_KEYS[i])) names.add(ChineseSources.PLATFORMS.get(i));
             }
             report.append("脚本初始化：正常（").append(initMs).append(" ms）\n");
-            report.append("支持平台：").append(names.isEmpty() ? "无" : String.join(" / ", names)).append('\n');
-            Catalog.Track probe = null;
-            if (caps.has("tx")) {
-                probe = new Catalog.Track("晴天", "周杰伦", ChineseSources.QQ, "qq:0039MnYb0qxYhV", "audio/mpeg", "", 269_000);
-            } else if (caps.has("wy")) {
-                probe = new Catalog.Track("晴天", "周杰伦", ChineseSources.NETEASE, "netease:186016", "audio/mpeg", "", 269_000);
-            } else if (caps.has("kw")) {
-                probe = new Catalog.Track("晴天", "周杰伦", ChineseSources.KUWO, "kuwo:228908", "audio/mpeg", "", 269_000);
+            report.append("支持平台：").append(names.isEmpty() ? "无" : String.join(" / ", names));
+            List<Catalog.Track> probes = new ArrayList<>();
+            if (caps.has("wy")) {
+                probes.add(new Catalog.Track("晴天", "周杰伦", ChineseSources.NETEASE, "netease:186016", "audio/mpeg", "", 269_000));
             }
-            if (probe != null) {
+            if (caps.has("tx")) {
+                probes.add(new Catalog.Track("晴天", "周杰伦", ChineseSources.QQ, "qq:0039MnYb0qxYhV", "audio/mpeg", "", 269_000));
+            }
+            if (caps.has("kw")) {
+                probes.add(new Catalog.Track("晴天", "周杰伦", ChineseSources.KUWO, "kuwo:228908", "audio/mpeg", "", 269_000));
+            }
+            if (caps.has("kg")) {
+                probes.add(new Catalog.Track("晴天", "周杰伦", ChineseSources.KUGOU, "kugou:CB7EE97F4CC11C4EA7A1FA4B516A5D97", "audio/mpeg", "", 269_000));
+            }
+            for (Catalog.Track probe : probes) {
+                report.append('\n');
                 long t1 = System.nanoTime();
                 try {
                     Catalog.Media media = resolve(source, probe, Catalog.Quality.COMPATIBLE, null);
                     long resolveMs = (System.nanoTime() - t1) / 1_000_000L;
-                    report.append("实测取流（").append(probe.source()).append("）：成功（")
+                    report.append("· ").append(SourcePreferences.shortName(probe.source())).append("：成功（")
                             .append(resolveMs).append(" ms，").append(media.label()).append("）");
                 } catch (Exception e) {
                     long resolveMs = (System.nanoTime() - t1) / 1_000_000L;
                     String msg = e.getMessage();
-                    report.append("实测取流（").append(probe.source()).append("）：失败（")
+                    report.append("· ").append(SourcePreferences.shortName(probe.source())).append("：失败（")
                             .append(resolveMs).append(" ms，").append(msg == null || msg.isEmpty() ? e.getClass().getSimpleName() : msg).append("）");
                 }
             }

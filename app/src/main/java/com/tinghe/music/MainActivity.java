@@ -182,7 +182,10 @@ public final class MainActivity extends Activity {
     private boolean browseRendered;
     private boolean browseDirty;
     private FrameLayout header;
-    private LinearLayout nav;
+    private FrameLayout nav;
+    private LinearLayout navRow;
+    private View navIndicator;
+    private int navHoverIndex = -1;
     private LinearLayout[] tabs;
     private TextView[] tabLabels;
     private Glyph[] tabIcons;
@@ -719,10 +722,130 @@ public final class MainActivity extends Activity {
         dockParams.bottomMargin = dp(8);
         bottomStack.addView(dock, dockParams);
 
-        nav = row();
+        nav = new FrameLayout(this) {
+            private float navDownX;
+            private boolean navDragging;
+            private final int navSlop = android.view.ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+
+            @Override
+            public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+                if (navRow == null || navIndicator == null || tabs == null || tabs.length == 0 || navRow.getWidth() <= 0) {
+                    return false;
+                }
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN -> {
+                        navDownX = ev.getX();
+                        navDragging = false;
+                        navHoverIndex = tab.ordinal();
+                        return false;
+                    }
+                    case android.view.MotionEvent.ACTION_MOVE -> {
+                        if (!navDragging && Math.abs(ev.getX() - navDownX) > navSlop * 0.55f) {
+                            navDragging = true;
+                            navIndicator.animate().cancel();
+                            navIndicator.animate().scaleX(1.04f).scaleY(0.92f).setDuration(110L).start();
+                            return true;
+                        }
+                        return false;
+                    }
+                    case android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        navDragging = false;
+                        return false;
+                    }
+                    default -> { return false; }
+                }
+            }
+
+            @Override
+            public boolean onTouchEvent(android.view.MotionEvent ev) {
+                if (navRow == null || navIndicator == null || tabs == null || tabs.length == 0) return false;
+                int rowW = navRow.getWidth();
+                if (rowW <= 0) return false;
+                int slotW = rowW / tabs.length;
+                float localX = ev.getX() - getPaddingLeft();
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN -> {
+                        navDownX = ev.getX();
+                        navDragging = false;
+                        navHoverIndex = tab.ordinal();
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_MOVE -> {
+                        if (!navDragging && Math.abs(ev.getX() - navDownX) > navSlop * 0.55f) {
+                            navDragging = true;
+                            navIndicator.animate().cancel();
+                            navIndicator.animate().scaleX(1.04f).scaleY(0.92f).setDuration(110L).start();
+                        }
+                        if (navDragging) {
+                            float maxTx = (tabs.length - 1) * slotW;
+                            float tx = Math.max(0f, Math.min(maxTx, localX - slotW * 0.5f));
+                            navIndicator.setTranslationX(tx);
+                            int hover = Math.max(0, Math.min(tabs.length - 1, (int) (localX / slotW)));
+                            if (hover != navHoverIndex) {
+                                navHoverIndex = hover;
+                                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                                for (int i = 0; i < tabs.length; i++) {
+                                    boolean active = i == hover;
+                                    tabIcons[i].recolor(active ? accent : muted);
+                                    tabLabels[i].setTextColor(active ? accent : muted);
+                                    if (active) {
+                                        tabIcons[i].animate().cancel();
+                                        tabIcons[i].setScaleX(0.86f);
+                                        tabIcons[i].setScaleY(0.86f);
+                                        tabIcons[i].animate().scaleX(1.06f).scaleY(1.06f).setDuration(140L).start();
+                                    } else {
+                                        tabIcons[i].animate().cancel();
+                                        tabIcons[i].animate().scaleX(1f).scaleY(1f).setDuration(120L).start();
+                                    }
+                                }
+                            }
+                            return true;
+                        }
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_UP -> {
+                        int target = Math.max(0, Math.min(tabs.length - 1, (int) (localX / slotW)));
+                        navDragging = false;
+                        navHoverIndex = -1;
+                        for (int i = 0; i < tabs.length; i++) {
+                            tabIcons[i].animate().scaleX(1f).scaleY(1f).setDuration(140L).start();
+                        }
+                        animateNavIndicator(target);
+                        if (target != tab.ordinal()) {
+                            openTab(Tab.values()[target]);
+                        } else {
+                            for (int i = 0; i < tabs.length; i++) {
+                                boolean active = i == tab.ordinal();
+                                tabIcons[i].recolor(active ? accent : muted);
+                                tabLabels[i].setTextColor(active ? accent : muted);
+                            }
+                        }
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_CANCEL -> {
+                        navDragging = false;
+                        navHoverIndex = -1;
+                        animateNavIndicator(tab.ordinal());
+                        for (int i = 0; i < tabs.length; i++) {
+                            boolean active = i == tab.ordinal();
+                            tabIcons[i].recolor(active ? accent : muted);
+                            tabLabels[i].setTextColor(active ? accent : muted);
+                            tabIcons[i].animate().scaleX(1f).scaleY(1f).setDuration(140L).start();
+                        }
+                        return true;
+                    }
+                    default -> { return false; }
+                }
+            }
+        };
         nav.setBackground(outline(theme.glassBg, 18, theme.glassStroke));
         nav.setElevation(dp(8));
-        nav.setPadding(dp(8), dp(2), dp(8), dp(2));
+        nav.setPadding(dp(6), dp(4), dp(6), dp(4));
+        navIndicator = new View(this);
+        navIndicator.setBackground(shape(soft, 14));
+        nav.addView(navIndicator, new FrameLayout.LayoutParams(0, dp(48), Gravity.START | Gravity.CENTER_VERTICAL));
+
+        navRow = row();
         tabs = new LinearLayout[Tab.values().length];
         tabLabels = new TextView[tabs.length];
         tabIcons = new Glyph[tabs.length];
@@ -743,8 +866,21 @@ public final class MainActivity extends Activity {
             tabs[i] = item;
             tabLabels[i] = title;
             tabIcons[i] = glyph;
-            nav.addView(item, new LinearLayout.LayoutParams(0, dp(52), 1));
+            navRow.addView(item, new LinearLayout.LayoutParams(0, dp(48), 1));
         }
+        nav.addView(navRow, new FrameLayout.LayoutParams(-1, dp(48)));
+        navRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
+            int w = r - l;
+            if (w > 0 && tabs.length > 0) {
+                int slotW = w / tabs.length;
+                var lp = navIndicator.getLayoutParams();
+                if (lp.width != slotW) {
+                    lp.width = slotW;
+                    navIndicator.setLayoutParams(lp);
+                    navIndicator.setTranslationX(tab.ordinal() * slotW);
+                }
+            }
+        });
         bottomStack.addView(nav, matchWrap());
         FrameLayout.LayoutParams stackParams = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         root.addView(bottomStack, stackParams);
@@ -893,6 +1029,7 @@ public final class MainActivity extends Activity {
         browsePageScroll.scrollTo(0, 0);
         render();
         if (switchedTab) {
+            animateNavIndicator(selected.ordinal());
             Glyph activeIcon = tabIcons != null && selected.ordinal() < tabIcons.length ? tabIcons[selected.ordinal()] : null;
             if (activeIcon != null) {
                 activeIcon.animate().cancel();
@@ -917,6 +1054,21 @@ public final class MainActivity extends Activity {
         refreshStaleChart();
     }
 
+    private void animateNavIndicator(int targetIndex) {
+        if (navIndicator == null || navRow == null || tabs == null || tabs.length == 0) return;
+        int w = navRow.getWidth();
+        if (w <= 0) return;
+        int slotW = w / tabs.length;
+        navIndicator.animate().cancel();
+        navIndicator.animate()
+                .translationX(targetIndex * slotW)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(240L)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(2.2f))
+                .start();
+    }
+
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
         if (page == Page.MAIN && !inDetail() && (sheet == null || !sheet.isShowing())) {
             switch (ev.getActionMasked()) {
@@ -924,7 +1076,8 @@ public final class MainActivity extends Activity {
                     tabSwipeDownX = ev.getRawX();
                     tabSwipeDownY = ev.getRawY();
                     tabSwipeEligible = !isTouchInsideHorizontalChild(browseLayout, ev.getRawX(), ev.getRawY())
-                            && !isTouchInsideView(dock, ev.getRawX(), ev.getRawY());
+                            && !isTouchInsideView(dock, ev.getRawX(), ev.getRawY())
+                            && !isTouchInsideView(nav, ev.getRawX(), ev.getRawY());
                 }
                 case android.view.MotionEvent.ACTION_UP -> {
                     if (tabSwipeEligible) {
@@ -3791,17 +3944,12 @@ public final class MainActivity extends Activity {
         List<Catalog.Song> recent = playback == null || playback.history() == null
                 ? Collections.emptyList() : playback.history().all();
         List<View> quickCards = new ArrayList<>();
+        Catalog.Song latestSong = recent.isEmpty() ? null : recent.get(0);
+        boolean latestCoveredByPlaylist = false;
 
-        if (!recent.isEmpty()) {
-            Catalog.Song latest = recent.get(0);
-            FrameLayout art = artwork(8);
-            setArtwork((ImageView) art.getChildAt(1), CoverArt.Thumbnail.forSong(latest.first()));
-            quickCards.add(buildContinueCard("recent", art, "最近播放续播", latest.first().title(), () -> {
-                activeOriginKey = "recent";
-                play(recent, 0, PlaybackOrder.Mode.SEQUENTIAL);
-            }));
-        }
+        List<View> playlistCards = new ArrayList<>();
         if (!favorites.isEmpty()) {
+            if (latestSong != null && favoriteIndex(latestSong) >= 0) latestCoveredByPlaylist = true;
             FrameLayout favIcon = new FrameLayout(this);
             GradientDrawable favBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xffd94338, 0xff82243c});
             favBg.setCornerRadius(dp(8));
@@ -3809,16 +3957,21 @@ public final class MainActivity extends Activity {
             Glyph heart = new Glyph("heart-fill", 0xF5FFFFFF);
             heart.setGlyphSize(18);
             favIcon.addView(heart, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
-            quickCards.add(buildContinueCard("favorites", favIcon, "我喜欢的音乐", favorites.size() + " 首收藏", () -> enter(Page.FAVORITES)));
+            playlistCards.add(buildContinueCard("favorites", favIcon, "我喜欢的音乐", favorites.size() + " 首收藏", () -> enter(Page.FAVORITES)));
         }
         for (String origin : recentPlayedOrigins) {
-            if (quickCards.size() >= 4) break;
+            if (playlistCards.size() >= 4) break;
             if (origin.startsWith("playlist:") && library != null) {
                 String targetId = origin.substring("playlist:".length());
                 for (PlaylistLibrary.Playlist pl : library.all()) {
                     if (pl.id().equals(targetId) && !pl.songs().isEmpty()) {
+                        if (latestSong != null) {
+                            for (Catalog.Song s : pl.songs()) {
+                                if (Catalog.sameSong(s, latestSong)) { latestCoveredByPlaylist = true; break; }
+                            }
+                        }
                         FrameLayout cov = playlistCover(pl, 8);
-                        quickCards.add(buildContinueCard(origin, cov, pl.name(), pl.songs().size() + " 首", () -> {
+                        playlistCards.add(buildContinueCard(origin, cov, pl.name(), pl.songs().size() + " 首", () -> {
                             activeList = pl;
                             openTab(Tab.MINE);
                             playlistReturnTab = Tab.DISCOVER;
@@ -3829,13 +3982,27 @@ public final class MainActivity extends Activity {
             } else if (origin.startsWith("remote:") && savedRemotePlaylists != null) {
                 for (RemotePlaylists.Listing r : savedRemotePlaylists.all()) {
                     if (("remote:" + r.platform() + ":" + r.id()).equals(origin)) {
+                        if (origin.equals(activeOriginKey)) latestCoveredByPlaylist = true;
                         FrameLayout cov = artwork(8);
                         setArtwork((ImageView) cov.getChildAt(1), r.artwork());
-                        quickCards.add(buildContinueCard(origin, cov, r.title(), SourcePreferences.shortName(r.platform()), () -> openRemotePlaylist(r)));
+                        playlistCards.add(buildContinueCard(origin, cov, r.title(), SourcePreferences.shortName(r.platform()), () -> openRemotePlaylist(r)));
                         break;
                     }
                 }
             }
+        }
+
+        if (latestSong != null && !latestCoveredByPlaylist) {
+            FrameLayout art = artwork(8);
+            setArtwork((ImageView) art.getChildAt(1), CoverArt.Thumbnail.forSong(latestSong.first()));
+            quickCards.add(buildContinueCard("recent", art, "最近播放续播", latestSong.first().title(), () -> {
+                activeOriginKey = "recent";
+                play(recent, 0, PlaybackOrder.Mode.SEQUENTIAL);
+            }));
+        }
+        for (View card : playlistCards) {
+            if (quickCards.size() >= 4) break;
+            quickCards.add(card);
         }
         if (quickCards.isEmpty()) return;
 
@@ -7324,10 +7491,10 @@ public final class MainActivity extends Activity {
             String shortPlat = SourcePreferences.shortName(activeSource);
             String qText = compactQualityLabel(now.quality());
             if (failed) {
-                playerSourceRibbon.setBackground(shape(accent, 99));
+                playerSourceRibbon.setBackground(outline(0x3AEB4D42, 99, 0x78EB4D42));
                 playerQuality.setVisibility(View.GONE);
-                playerSourceText.setTextColor(0xFFFFFFFF);
-                setTextIfChanged(playerSourceText, shortPlat + " 不可用 · 点此切换 ▾");
+                playerSourceText.setTextColor(0xFFFFE4E2);
+                setTextIfChanged(playerSourceText, shortPlat + " 暂不可播 · 切换 ▾");
             } else {
                 playerSourceRibbon.setBackground(outline(0x24FFFFFF, 99, 0x36FFFFFF));
                 if (!qText.isEmpty()) {
@@ -7384,9 +7551,9 @@ public final class MainActivity extends Activity {
         boolean showingModeBanner = !failed && status.isEmpty() && !playerModeBanner.isEmpty();
         if (showingModeBanner) status = playerModeBanner;
         if (failed) {
-            status = (status.isEmpty() ? "当前音源无法播放" : status) + " · 点击手动切换来源";
-            playerMessage.setBackground(shape(accent, 99));
-            playerMessage.setTextColor(0xFFFFFFFF);
+            status = (status.isEmpty() ? "暂不可播" : status) + " · 点击切换来源";
+            playerMessage.setBackground(shape(0x36EB4D42, 99));
+            playerMessage.setTextColor(0xFFFFDAD7);
         } else if (showingModeBanner) {
             playerMessage.setBackground(shape(0x26FFFFFF, 99));
             playerMessage.setTextColor(0xF5FFFFFF);
@@ -8145,13 +8312,17 @@ public final class MainActivity extends Activity {
             canvas.restore();
         }
 
+        private final android.graphics.CornerPathEffect triangleRound = new android.graphics.CornerPathEffect(1.8f);
+
         private void triangle(Canvas canvas, float x1, float y1, float x2, float y2, float x3, float y3) {
             path.moveTo(x1, y1);
             path.lineTo(x2, y2);
             path.lineTo(x3, y3);
             path.close();
             paint.setStyle(Paint.Style.FILL);
+            paint.setPathEffect(triangleRound);
             canvas.drawPath(path, paint);
+            paint.setPathEffect(null);
         }
     }
 }

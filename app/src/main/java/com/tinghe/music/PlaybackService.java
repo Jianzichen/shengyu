@@ -102,6 +102,8 @@ public final class PlaybackService extends Service {
     private PlaybackFallback.Session resolution;
     private PlaybackFallback.Hit activeHit;
     private PlaybackFallback.Route notifiedSwitch;
+    private Toast switchToast;
+    private long lastSwitchToastAt;
     private int index = -1;
     private int state = PlaybackState.STATE_NONE;
     private int volume = -1;
@@ -954,7 +956,13 @@ public final class PlaybackService extends Service {
         String platform = fallback.switchedPlatform(activeHit);
         if (playing && !platform.isEmpty() && !activeHit.route().equals(notifiedSwitch)) {
             notifiedSwitch = activeHit.route();
-            Toast.makeText(this, getString(R.string.cross_platform_switched, platform), Toast.LENGTH_SHORT).show();
+            long nowElapsed = SystemClock.elapsedRealtime();
+            if (lastSwitchToastAt == 0L || nowElapsed - lastSwitchToastAt >= 10_000L) {
+                lastSwitchToastAt = nowElapsed;
+                if (switchToast != null) switchToast.cancel();
+                switchToast = Toast.makeText(this, getString(R.string.cross_platform_switched, platform), Toast.LENGTH_SHORT);
+                switchToast.show();
+            }
         }
     }
 

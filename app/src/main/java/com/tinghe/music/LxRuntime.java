@@ -80,8 +80,23 @@ final class LxRuntime {
             finished = true;
             bridge.finish(JSON.stringify(value));
           }
+          function extractErrorMessage(err) {
+            if (err == null) return '';
+            if (typeof err === 'string') return err.trim();
+            if (typeof err === 'object') {
+              const candidate = err.message || err.msg || err.error || err.reason || err.statusText;
+              if (candidate) return String(candidate).trim();
+              try {
+                const dumped = JSON.stringify(err);
+                if (dumped && dumped !== '{}') return dumped;
+              } catch (_) {}
+            }
+            const raw = String(err).trim();
+            return raw === '[object Object]' ? '' : raw;
+          }
           function fail(err) {
-            const msg = err && err.message ? String(err.message) : '';
+            let msg = extractErrorMessage(err);
+            if (msg.length > 160) msg = msg.slice(0, 160) + '…';
             finish({ error: msg ? '洛雪脚本执行失败: ' + msg : '洛雪脚本执行失败' });
           }
           function unavailable(reason) {

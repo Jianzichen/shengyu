@@ -1,14 +1,14 @@
 {
-  "versionCode": 60,
-  "versionName": "2.1.2",
-  "sha256": "c114f4e44f20c7545106f1747786f5f1f6db3796ceff1c83d939dabd8f5fed44",
-  "originUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.2-release.apk",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.2-release.apk",
+  "versionCode": 61,
+  "versionName": "2.1.3",
+  "sha256": "21f4225a943120524d8efa62d029ad104d2e9a256a03a097a22278486381a254",
+  "originUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.3-release.apk",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.3-release.apk",
   "mirrors": [
-    "https://dl.chenzijian.cn/shengyu/shengyu-2.1.2-release.apk",
-    "https://gh-proxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.2-release.apk",
-    "https://mirror.ghproxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.2-release.apk"
+    "https://dl.chenzijian.cn/shengyu/shengyu-2.1.3-release.apk",
+    "https://gh-proxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.3-release.apk",
+    "https://mirror.ghproxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.3-release.apk"
   ],
   "pageUrl": "https://github.com/Jianzichen/shengyu/releases/latest",
-  "notes": "1. 优化发现页「继续聆听」逻辑：仅展示实际点播过的自建/收藏歌单并按最近播放倒序排列，刚导入或新建但未播放的歌单不再默认占位"
+  "notes": "1. 优化底部导航栏交互：新增手指在底栏直接左右滑动切换页面的跟手液态药丸动效与轻微震动反馈\n2. 优化播放控制图标：全站播放与切歌三角形图标升级为圆润柔和圆角造型\n3. 优化连续音源不可用提示：降低播放页错误提示胶囊视觉重量，并对连续自动切源 Toast 增加 10 秒节流与覆盖防刷屏\n4. 修复发现页「继续聆听」重复卡片问题：重新播放已在继续聆听中的歌单时，不再重复展示该歌单内单曲的「最近播放续播」卡片\n5. 增强洛雪自定义音源诊断：支持逐平台实测网易云/QQ/酷我/酷狗并透出真实失败原因"
 }
