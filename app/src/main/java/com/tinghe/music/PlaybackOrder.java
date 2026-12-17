@@ -44,5 +44,53 @@ final class PlaybackOrder {
         return mode == Mode.REPEAT_ONE && eligible.test(selected) ? selected : adjacent(selected, 1, eligible);
     }
 
+    void onInsertAfter(int currentQueueIndex, int newQueueIndex) {
+        List<Integer> next = new ArrayList<>(indices.size() + 1);
+        for (int idx : indices) {
+            next.add(idx >= newQueueIndex ? idx + 1 : idx);
+        }
+        int shiftedCurrent = currentQueueIndex >= newQueueIndex ? currentQueueIndex + 1 : currentQueueIndex;
+        int pos = next.indexOf(shiftedCurrent);
+        if (pos >= 0) next.add(pos + 1, newQueueIndex);
+        else next.add(newQueueIndex);
+        indices = next;
+    }
+
+    void onMoveNext(int currentQueueIndex, int targetQueueIndex) {
+        if (currentQueueIndex == targetQueueIndex) return;
+        List<Integer> next = new ArrayList<>(indices);
+        if (!next.remove(Integer.valueOf(targetQueueIndex))) return;
+        int pos = next.indexOf(currentQueueIndex);
+        if (pos >= 0) next.add(pos + 1, targetQueueIndex);
+        else next.add(targetQueueIndex);
+        indices = next;
+    }
+
+    void onRemove(int removedQueueIndex) {
+        List<Integer> next = new ArrayList<>(Math.max(0, indices.size() - 1));
+        for (int idx : indices) {
+            if (idx == removedQueueIndex) continue;
+            next.add(idx > removedQueueIndex ? idx - 1 : idx);
+        }
+        indices = next;
+    }
+
+    void onAppend(int newQueueIndex) {
+        List<Integer> next = new ArrayList<>(indices.size() + 1);
+        next.addAll(indices);
+        next.add(newQueueIndex);
+        indices = next;
+    }
+
+    int remainingAfter(int currentQueueIndex) {
+        int pos = indices.indexOf(currentQueueIndex);
+        if (pos < 0) return 0;
+        return Math.max(0, indices.size() - 1 - pos);
+    }
+
+    void clear() {
+        indices = Collections.emptyList();
+    }
+
     List<Integer> indices() { return indices; }
 }

@@ -79,6 +79,30 @@ final class SourcePreferences {
         prefs(context).edit().putString(KEY_ORDER, String.join("|", order)).apply();
     }
 
+    static void applyBackup(Context context, List<String> order, Set<String> disabled) {
+        LinkedHashSet<String> cleanedOrder = new LinkedHashSet<>();
+        if (order != null) {
+            for (String p : order) {
+                if (ChineseSources.PLATFORMS.contains(p)) cleanedOrder.add(p);
+            }
+        }
+        cleanedOrder.addAll(ChineseSources.PLATFORMS);
+
+        LinkedHashSet<String> cleanedDisabled = new LinkedHashSet<>();
+        if (disabled != null) {
+            for (String p : disabled) {
+                if (ChineseSources.PLATFORMS.contains(p)) cleanedDisabled.add(p);
+            }
+        }
+        if (cleanedDisabled.size() >= ChineseSources.PLATFORMS.size()) {
+            cleanedDisabled.clear();
+        }
+        prefs(context).edit()
+                .putString(KEY_ORDER, String.join("|", cleanedOrder))
+                .putStringSet(KEY_DISABLED, cleanedDisabled)
+                .apply();
+    }
+
     static int priorityIndex(Context context, String platform) {
         List<String> order = orderedPlatforms(context);
         int idx = order.indexOf(platform);

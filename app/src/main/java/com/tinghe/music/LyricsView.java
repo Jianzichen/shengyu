@@ -10,20 +10,25 @@ import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.widget.OverScroller;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongConsumer;
 
 /**
- * Smooth auto-scrolling synchronized lyrics view.
- * Tapping anywhere invokes onTap (returns to vinyl cover); dragging scrolls
- * manually and automatically resumes sync tracking after 3 seconds.
+ * Silky auto-scrolling synchronized lyrics view:
+ * - Native OverScroller + VelocityTracker fling inertia & rubber-band edge overscroll
+ * - Frame-rate-independent (60/90/120Hz) exponential auto-scroll & smooth active-line breathing
+ * - Tap any synchronized lyric line to seek directly; drag to preview with center guideline
  */
 final class LyricsView extends View {
     private static final long MANUAL_SCROLL_HOLD_MS = 3_000L;
+    private static final long TAP_HIGHLIGHT_MS = 260L;
+    private static final long ACTIVE_TRANSITION_MS = 220L;
 
     private final TextPaint mainPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint transPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -37,14 +42,22 @@ final class LyricsView extends View {
     private final List<StaticLayout> transLayouts = new ArrayList<>();
     private final List<Float> lineCenters = new ArrayList<>();
     private final List<Float> lineHeights = new ArrayList<>();
+    private final OverScroller scroller;
     private final int touchSlop;
+    private final int minFlingVelocity;
+    private final int maxFlingVelocity;
+    private final float maxOverscrollPx;
 
+    private VelocityTracker velocityTracker;
     private Lyrics.Document document = Lyrics.Document.EMPTY;
     private boolean loading;
     private boolean showTranslation = true;
     private long offsetMs;
     private long lastPositionMs;
     private int activeIndex = -1;
+    private int prevActiveIndex = -1;
+    private long activeChangedAt;
+    private long lastDrawAt;
     private int inkColor = Color.BLACK;
     private int mutedColor = Color.GRAY;
     private int accentColor = 0xFFD95338;
@@ -61,14 +74,23 @@ final class LyricsView extends View {
     private float seekBtnCy = -1f;
     private float seekBtnHitRadius = 0f;
     private int dragCenterIndex = -1;
+    private int tappedIndex = -1;
+    private long tappedUntil;
     private Runnable onTap;
     private LongConsumer onSeek;
 
     LyricsView(Context context) {
         super(context);
-        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        ViewConfiguration vc = ViewConfiguration.get(context);
+        touchSlop = vc.getScaledTouchSlop();
+        minFlingVelocity = vc.getScaledMinimumFlingVelocity();
+        maxFlingVelocity = vc.getScaledMaximumFlingVelocity();
+        scroller = new OverScroller(context);
+        scroller.setFriction(ViewConfiguration.getScrollFriction() * 0.82f);
+
         float sp = context.getResources().getDisplayMetrics().scaledDensity;
         float dp = context.getResources().getDisplayMetrics().density;
+        maxOverscrollPx = 72f * dp;
         mainPaint.setTextSize(20f * sp);
         mainPaint.setTypeface(Typeface.DEFAULT_BOLD);
         transPaint.setTextSize(13.5f * sp);
@@ -80,7 +102,7 @@ final class LyricsView extends View {
         guideBtnPaint.setStyle(Paint.Style.FILL);
         guideIconPaint.setStyle(Paint.Style.FILL);
         guideIconPaint.setColor(Color.WHITE);
-        setContentDescription("歌词视图，滑动定位进度，轻点返回封面");
+        setContentDescription("歌词视图，轻点任意歌词行跳转播放，滑动精确定位");
     }
 
     void setPalette(int ink, int muted, int accent) {
@@ -113,11 +135,11 @@ final class LyricsView extends View {
         if (this.offsetMs == offsetMs) return;
         this.offsetMs = offsetMs;
         if (!document.isEmpty() && document.synced()) {
-            activeIndex = Lyrics.activeIndex(document, lastPositionMs, offsetMs);
+            setActiveIndexSmooth(Lyrics.activeIndex(document, lastPositionMs, offsetMs));
             if (activeIndex >= 0 && activeIndex < lineCenters.size()) {
                 targetScrollY = lineCenters.get(activeIndex);
             }
-            invalidate();
+            postInvalidateOnAnimation();
         }
     }
 
@@ -129,8 +151,10 @@ final class LyricsView extends View {
         if (this.loading == loading) return;
         this.loading = loading;
         if (loading) {
+            scroller.forceFinished(true);
             document = Lyrics.Document.EMPTY;
             activeIndex = -1;
+            prevActiveIndex = -1;
             mainLayouts.clear();
             transLayouts.clear();
             lineCenters.clear();
@@ -143,9 +167,12 @@ final class LyricsView extends View {
 
     void setDocument(Lyrics.Document doc, long currentPositionMs) {
         this.loading = false;
+        scroller.forceFinished(true);
         this.document = doc == null ? Lyrics.Document.EMPTY : doc;
         this.lastPositionMs = currentPositionMs;
         this.activeIndex = Lyrics.activeIndex(this.document, currentPositionMs, offsetMs);
+        this.prevActiveIndex = -1;
+        this.activeChangedAt = 0L;
         this.manualScrollUntil = 0L;
         rebuildLayouts();
         if (activeIndex >= 0 && activeIndex < lineCenters.size()) {
@@ -163,13 +190,21 @@ final class LyricsView extends View {
         if (document.isEmpty() || !document.synced()) return;
         int next = Lyrics.activeIndex(document, positionMs, offsetMs);
         if (next != activeIndex) {
-            activeIndex = next;
+            setActiveIndexSmooth(next);
             if (activeIndex >= 0 && activeIndex < lineCenters.size()
-                    && !dragging && SystemClock.elapsedRealtime() >= manualScrollUntil) {
+                    && !dragging && scroller.isFinished()
+                    && SystemClock.elapsedRealtime() >= manualScrollUntil) {
                 targetScrollY = lineCenters.get(activeIndex);
             }
-            invalidate();
+            postInvalidateOnAnimation();
         }
+    }
+
+    private void setActiveIndexSmooth(int next) {
+        if (next == activeIndex) return;
+        prevActiveIndex = activeIndex;
+        activeIndex = next;
+        activeChangedAt = SystemClock.elapsedRealtime();
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -181,7 +216,14 @@ final class LyricsView extends View {
                 scrollY = lineCenters.get(activeIndex);
                 targetScrollY = scrollY;
             }
+            invalidate();
         }
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        recycleVelocityTracker();
+        scroller.forceFinished(true);
+        super.onDetachedFromWindow();
     }
 
     private void rebuildLayouts() {
@@ -227,6 +269,10 @@ final class LyricsView extends View {
         int height = getHeight();
         if (width <= 0 || height <= 0) return;
 
+        long now = SystemClock.elapsedRealtime();
+        long dt = lastDrawAt <= 0L ? 16L : Math.max(1L, Math.min(64L, now - lastDrawAt));
+        lastDrawAt = now;
+
         float centerY = height * 0.38f;
         float dp = getResources().getDisplayMetrics().density;
 
@@ -243,19 +289,36 @@ final class LyricsView extends View {
             return;
         }
 
+        boolean needNextFrame = false;
         if (!dragging) {
-            if (SystemClock.elapsedRealtime() >= manualScrollUntil
-                    && activeIndex >= 0 && activeIndex < lineCenters.size()) {
-                targetScrollY = lineCenters.get(activeIndex);
-            }
-            float diff = targetScrollY - scrollY;
-            if (Math.abs(diff) > 0.5f) {
-                scrollY += diff * 0.16f;
-                postInvalidateOnAnimation();
+            if (scroller.computeScrollOffset()) {
+                scrollY = scroller.getCurrY();
+                targetScrollY = scrollY;
+                manualScrollUntil = now + MANUAL_SCROLL_HOLD_MS;
+                needNextFrame = true;
             } else {
-                scrollY = targetScrollY;
+                if (now >= manualScrollUntil && activeIndex >= 0 && activeIndex < lineCenters.size()) {
+                    targetScrollY = lineCenters.get(activeIndex);
+                }
+                float diff = targetScrollY - scrollY;
+                if (Math.abs(diff) > 0.5f) {
+                    // Frame-rate-independent exponential smoothing (consistent across 60/90/120Hz)
+                    float factor = (float) (1.0 - Math.exp(-dt / 115.0));
+                    scrollY += diff * factor;
+                    needNextFrame = true;
+                } else {
+                    scrollY = targetScrollY;
+                }
             }
         }
+
+        float activeAnimT = activeChangedAt <= 0L ? 1f
+                : Math.min(1f, Math.max(0f, (now - activeChangedAt) / (float) ACTIVE_TRANSITION_MS));
+        if (activeAnimT < 1f) needNextFrame = true;
+        float easedActiveT = 1f - (1f - activeAnimT) * (1f - activeAnimT);
+
+        boolean showGuide = document.synced() && (dragging || !scroller.isFinished() || now < manualScrollUntil);
+        int previewCenterIdx = showGuide ? findClosestLineIndex(Math.max(0f, Math.min(maxScrollY, scrollY))) : -1;
 
         float padX = 12f * dp;
         float transGap = 5f * dp;
@@ -279,32 +342,49 @@ final class LyricsView extends View {
             }
 
             boolean isActive = document.synced() && i == activeIndex;
-            float scale = isActive ? 1.06f : 0.94f;
-            int baseColor = isActive ? accentColor : (document.synced() ? mutedColor : inkColor);
-            int alpha = (int) ((isActive ? 255 : (document.synced() ? 105 : 220)) * edgeAlpha);
+            boolean isPrevActive = document.synced() && i == prevActiveIndex && activeAnimT < 1f;
+            boolean isTapped = i == tappedIndex && now < tappedUntil;
+            boolean isCenterPreview = showGuide && i == previewCenterIdx && !isActive;
+
+            float focusWeight = isActive ? easedActiveT : (isPrevActive ? (1f - easedActiveT) : 0f);
+            float scale = 0.94f + 0.12f * focusWeight;
+            if (isTapped) scale = Math.max(scale, 1.02f);
+            else if (isCenterPreview) scale = Math.max(scale, 0.99f);
+
+            int baseColor = (focusWeight > 0.35f || isTapped)
+                    ? accentColor
+                    : (document.synced() ? (isCenterPreview ? inkColor : mutedColor) : inkColor);
+            float rawAlpha;
+            if (!document.synced()) {
+                rawAlpha = 220f;
+            } else if (isTapped) {
+                rawAlpha = 235f;
+            } else if (focusWeight > 0f) {
+                rawAlpha = 105f + 150f * focusWeight;
+            } else if (isCenterPreview) {
+                rawAlpha = 195f;
+            } else {
+                rawAlpha = 105f;
+            }
+            int alpha = (int) (rawAlpha * edgeAlpha);
             mainPaint.setColor(withAlpha(baseColor, alpha));
             mainPaint.setTypeface(Typeface.DEFAULT_BOLD);
 
             canvas.save();
             canvas.translate(padX, topY);
-            if (isActive) {
-                canvas.scale(scale, scale, 0f, main.getHeight() * 0.5f);
-            } else {
-                canvas.scale(scale, scale, 0f, main.getHeight() * 0.5f);
-            }
+            canvas.scale(scale, scale, 0f, main.getHeight() * 0.5f);
             main.draw(canvas);
             if (trans != null) {
-                transPaint.setColor(withAlpha(isActive ? inkColor : mutedColor, (int) (alpha * 0.80f)));
+                transPaint.setColor(withAlpha(focusWeight > 0.35f ? inkColor : mutedColor, (int) (alpha * 0.80f)));
                 canvas.translate(0f, main.getHeight() + transGap);
                 trans.draw(canvas);
             }
             canvas.restore();
         }
 
-        // Drag-to-seek center guideline + timestamp + play button
-        boolean showGuide = document.synced() && (dragging || SystemClock.elapsedRealtime() < manualScrollUntil);
+        // Drag/fling-to-seek center guideline + timestamp + play button
         if (showGuide && !lineCenters.isEmpty()) {
-            dragCenterIndex = findClosestLineIndex(scrollY);
+            dragCenterIndex = previewCenterIdx;
             if (dragCenterIndex >= 0 && dragCenterIndex < document.lines().size()) {
                 long timeMs = document.lines().get(dragCenterIndex).timeMs();
                 String timeText = formatClock(timeMs);
@@ -340,11 +420,19 @@ final class LyricsView extends View {
             seekBtnCy = -1f;
             dragCenterIndex = -1;
         }
+
+        if (needNextFrame) {
+            postInvalidateOnAnimation();
+        }
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
+        velocityTracker.addMovement(event);
+
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN -> {
+                if (!scroller.isFinished()) scroller.abortAnimation();
                 downX = event.getX();
                 downY = event.getY();
                 lastTouchY = downY;
@@ -358,9 +446,11 @@ final class LyricsView extends View {
                     dragging = true;
                 }
                 if (dragging && !document.isEmpty()) {
-                    scrollY = Math.max(0f, Math.min(maxScrollY, scrollY - dy));
+                    boolean overscrolling = (scrollY < 0f && dy > 0f) || (scrollY > maxScrollY && dy < 0f);
+                    float step = overscrolling ? dy * 0.32f : dy;
+                    scrollY = Math.max(-maxOverscrollPx, Math.min(maxScrollY + maxOverscrollPx, scrollY - step));
                     targetScrollY = scrollY;
-                    invalidate();
+                    postInvalidateOnAnimation();
                 }
                 lastTouchY = event.getY();
                 return true;
@@ -368,35 +458,107 @@ final class LyricsView extends View {
             case MotionEvent.ACTION_UP -> {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 if (!dragging) {
+                    recycleVelocityTracker();
                     performClick();
                     boolean hitSeekBtn = seekBtnCx >= 0f && dragCenterIndex >= 0
                             && dragCenterIndex < document.lines().size()
                             && Math.hypot(event.getX() - seekBtnCx, event.getY() - seekBtnCy) <= seekBtnHitRadius;
                     if (hitSeekBtn && onSeek != null && document.synced()) {
-                        long targetMs = Math.max(0L, document.lines().get(dragCenterIndex).timeMs() - offsetMs);
-                        manualScrollUntil = 0L;
-                        seekBtnCx = -1f;
-                        onSeek.accept(targetMs);
-                        invalidate();
-                    } else if (onTap != null) {
-                        onTap.run();
+                        seekToLine(dragCenterIndex);
+                    } else if (document.isEmpty() || mainLayouts.isEmpty()) {
+                        if (onTap != null) onTap.run();
+                    } else if (document.synced() && onSeek != null) {
+                        int hitLine = findLineAtY(event.getY());
+                        if (hitLine >= 0) {
+                            seekToLine(hitLine);
+                        }
                     }
                 } else {
                     dragging = false;
+                    velocityTracker.computeCurrentVelocity(1000, maxFlingVelocity);
+                    float velocityY = velocityTracker.getYVelocity();
+                    recycleVelocityTracker();
+
+                    int currY = Math.round(scrollY);
+                    int maxY = Math.round(maxScrollY);
+                    if (currY < 0 || currY > maxY) {
+                        scroller.springBack(0, currY, 0, 0, 0, maxY);
+                    } else if (Math.abs(velocityY) >= minFlingVelocity) {
+                        scroller.fling(0, currY, 0, Math.round(-velocityY),
+                                0, 0, 0, maxY, 0, Math.round(maxOverscrollPx * 0.85f));
+                    }
                     manualScrollUntil = SystemClock.elapsedRealtime() + MANUAL_SCROLL_HOLD_MS;
-                    postDelayed(this::invalidate, MANUAL_SCROLL_HOLD_MS + 30L);
+                    postInvalidateOnAnimation();
+                    postDelayed(this::postInvalidateOnAnimation, MANUAL_SCROLL_HOLD_MS + 40L);
                 }
                 return true;
             }
             case MotionEvent.ACTION_CANCEL -> {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-                dragging = false;
+                recycleVelocityTracker();
+                if (dragging) {
+                    dragging = false;
+                    int currY = Math.round(scrollY);
+                    int maxY = Math.round(maxScrollY);
+                    if (currY < 0 || currY > maxY) {
+                        scroller.springBack(0, currY, 0, 0, 0, maxY);
+                    }
+                    postInvalidateOnAnimation();
+                }
                 return true;
             }
             default -> {
                 return super.onTouchEvent(event);
             }
         }
+    }
+
+    private void recycleVelocityTracker() {
+        if (velocityTracker != null) {
+            velocityTracker.recycle();
+            velocityTracker = null;
+        }
+    }
+
+    private void seekToLine(int lineIndex) {
+        if (lineIndex < 0 || lineIndex >= document.lines().size()) return;
+        scroller.forceFinished(true);
+        long targetMs = Math.max(0L, document.lines().get(lineIndex).timeMs() - offsetMs);
+        setActiveIndexSmooth(lineIndex);
+        tappedIndex = lineIndex;
+        tappedUntil = SystemClock.elapsedRealtime() + TAP_HIGHLIGHT_MS;
+        manualScrollUntil = 0L;
+        seekBtnCx = -1f;
+        if (lineIndex < lineCenters.size()) {
+            targetScrollY = lineCenters.get(lineIndex);
+        }
+        if (onSeek != null) onSeek.accept(targetMs);
+        postInvalidateOnAnimation();
+        postDelayed(this::postInvalidateOnAnimation, TAP_HIGHLIGHT_MS + 20L);
+    }
+
+    int findLineAtY(float touchY) {
+        if (mainLayouts.isEmpty() || lineCenters.isEmpty() || lineHeights.isEmpty()) return -1;
+        int height = getHeight();
+        if (height <= 0) return -1;
+        float dp = getResources().getDisplayMetrics().density;
+        float centerY = height * 0.38f;
+        float baseOffset = document.synced() ? (centerY - scrollY) : (24f * dp - scrollY);
+        float slop = 11f * dp;
+        int best = -1;
+        float bestDist = Float.MAX_VALUE;
+        for (int i = 0; i < lineCenters.size(); i++) {
+            float lineCenterY = baseOffset + lineCenters.get(i);
+            float half = lineHeights.get(i) * 0.5f;
+            if (touchY >= lineCenterY - half - slop && touchY <= lineCenterY + half + slop) {
+                float dist = Math.abs(touchY - lineCenterY);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    best = i;
+                }
+            }
+        }
+        return best;
     }
 
     private int findClosestLineIndex(float currentScrollY) {

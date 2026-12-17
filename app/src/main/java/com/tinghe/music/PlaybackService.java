@@ -81,6 +81,16 @@ public final class PlaybackService extends Service {
     private final Runnable tick = this::tick;
     private final Runnable sleepTick = this::onSleepTimerExpired;
     private PlayHistoryStore historyStore;
+    private TasteProfileStore tasteProfile;
+    private Catalog.Song trackedSong;
+    private long trackedDuration;
+    private long trackedListenMs;
+    private long trackedLastTickElapsed;
+    private boolean trackedUserSeeked;
+    private boolean trackedHadError;
+    private boolean roamingEnabled;
+    private Catalog.Song roamingAnchor;
+    private final java.util.concurrent.atomic.AtomicBoolean roamingLoading = new java.util.concurrent.atomic.AtomicBoolean(false);
     private SharedPreferences sonosVolumePrefs;
     private long sleepDeadlineElapsed;
     private boolean sleepAfterCurrent;
@@ -112,7 +122,9 @@ public final class PlaybackService extends Service {
     private boolean resumeOnFocusGain;
     private String message = "";
     private String quality = "";
+    private String audioSpec = "";
     private String playingSource = "";
+    private EqualizerEngine equalizerEngine;
     private Catalog.Track track;
     private Renderer.Device output;
     private Renderer.Device activeDevice;
@@ -211,7 +223,9 @@ public final class PlaybackService extends Service {
         registerNetworkMonitor();
         statePrefs = getSharedPreferences("playback_state", MODE_PRIVATE);
         historyStore = new PlayHistoryStore(getSharedPreferences("play_history", MODE_PRIVATE));
+        tasteProfile = new TasteProfileStore(getSharedPreferences(TasteProfileStore.PREFS_NAME, MODE_PRIVATE));
         sonosVolumePrefs = getSharedPreferences("sonos_volume_memory", MODE_PRIVATE);
+        equalizerEngine = new EqualizerEngine(this);
         restoreLastSession();
     }
 
@@ -309,6 +323,116 @@ public final class PlaybackService extends Service {
     }
     PlaybackFallback.Health sourceHealth(LxSources.Source source) { return fallback.health(source); }
     PlayHistoryStore history() { return historyStore; }
+    TasteProfileStore tasteProfile() { return tasteProfile; }
+    boolean isRoaming() { return roamingEnabled; }
+
+    void setRoamingEnabled(boolean enabled) {
+        this.roamingEnabled = enabled;
+        if (!enabled) this.roamingAnchor = null;
+        else maybeTriggerRoamingRefill();
+        publish();
+    }
+
+    void startRoaming(List<Catalog.Song> initialSongs, Catalog.Song anchorOrNull) {
+        if (initialSongs == null || initialSongs.isEmpty()) return;
+        flushListenTelemetry(false, false);
+        roamingEnabled = true;
+        roamingAnchor = anchorOrNull;
+        queue = new ArrayList<>(initialSongs);
+        index = 0;
+        order.reset(queue.size(), index, PlaybackOrder.Mode.SEQUENTIAL);
+        fallback.retryUnavailable(queue.get(index).first());
+        startCurrent(null, 0, true);
+        maybeTriggerRoamingRefill();
+    }
+
+    int appendToQueue(List<Catalog.Song> songs, int maxWindowSize) {
+        if (songs == null || songs.isEmpty()) return 0;
+        if (!(queue instanceof ArrayList)) queue = new ArrayList<>(queue);
+        int added = 0;
+        for (Catalog.Song s : songs) {
+            if (s == null || s.tracks().isEmpty()) continue;
+            boolean exists = false;
+            for (Catalog.Song existing : queue) {
+                if (Catalog.sameSong(existing, s)) { exists = true; break; }
+            }
+            if (exists) continue;
+            int newIdx = queue.size();
+            queue.add(s);
+            order.onAppend(newIdx);
+            added++;
+        }
+        // Sliding window trim: keep queue bounded to maxWindowSize by trimming oldest played items before current index
+        int cap = Math.max(10, maxWindowSize);
+        while (queue.size() > cap && index > 0) {
+            queue.remove(0);
+            order.onRemove(0);
+            index--;
+        }
+        if (added > 0) {
+            saveSession(true);
+            publish();
+        }
+        return added;
+    }
+
+    private void maybeTriggerRoamingRefill() {
+        if (!roamingEnabled || tasteProfile == null) return;
+        if (queue.isEmpty() || index < 0) return;
+        if (order.remainingAfter(index) > 2) return;
+        if (!roamingLoading.compareAndSet(false, true)) return;
+
+        final Catalog.Song anchor = roamingAnchor;
+        final java.util.Set<String> exclude = new java.util.HashSet<>();
+        for (Catalog.Song s : queue) exclude.add(TasteProfileStore.songKey(s));
+        if (historyStore != null) {
+            List<Catalog.Song> recent = historyStore.all();
+            for (int i = 0; i < Math.min(20, recent.size()); i++) {
+                exclude.add(TasteProfileStore.songKey(recent.get(i)));
+            }
+        }
+        prewarmer.execute(() -> {
+            try {
+                List<RecommendationEngine.RecommendedSong> batch =
+                        RecommendationEngine.fetchRoamingBatch(this, tasteProfile, anchor, exclude, 8);
+                List<Catalog.Song> toAdd = new ArrayList<>();
+                for (RecommendationEngine.RecommendedSong r : batch) toAdd.add(r.song());
+                main.post(() -> {
+                    roamingLoading.set(false);
+                    if (roamingEnabled && !toAdd.isEmpty()) {
+                        appendToQueue(toAdd, 60);
+                    }
+                });
+            } catch (Throwable ignored) {
+                roamingLoading.set(false);
+            }
+        });
+    }
+
+    private void flushListenTelemetry(boolean manualSkip, boolean repeatOneCompleted) {
+        if (trackedSong != null && tasteProfile != null) {
+            accumulateListenTick();
+            tasteProfile.recordListen(trackedSong, trackedListenMs, trackedDuration,
+                    manualSkip, trackedUserSeeked, trackedHadError, repeatOneCompleted);
+        }
+        trackedSong = null;
+        trackedDuration = 0L;
+        trackedListenMs = 0L;
+        trackedLastTickElapsed = 0L;
+        trackedUserSeeked = false;
+        trackedHadError = false;
+    }
+
+    private void accumulateListenTick() {
+        long now = SystemClock.elapsedRealtime();
+        if (state == PlaybackState.STATE_PLAYING && trackedLastTickElapsed > 0L) {
+            long dt = now - trackedLastTickElapsed;
+            if (dt > 0L && dt < 10_000L) trackedListenMs += dt;
+        }
+        trackedLastTickElapsed = state == PlaybackState.STATE_PLAYING ? now : 0L;
+    }
+    EqualizerEngine equalizer() { return equalizerEngine; }
+    String audioSpec() { return audioSpec; }
 
     void setSleepTimerMinutes(int minutes) {
         main.removeCallbacks(sleepTick);
@@ -399,6 +523,9 @@ public final class PlaybackService extends Service {
 
     void play(List<Catalog.Song> songs, int selected, PlaybackOrder.Mode mode) {
         if (selected < 0 || selected >= songs.size()) return;
+        flushListenTelemetry(false, false);
+        roamingEnabled = false;
+        roamingAnchor = null;
         queue = new ArrayList<>(songs);
         index = selected;
         order.reset(queue.size(), index, mode);
@@ -427,10 +554,103 @@ public final class PlaybackService extends Service {
 
     void jumpTo(int selected) {
         if (selectableAt(selected)) {
+            flushListenTelemetry(selected != index, false);
             index = selected;
             fallback.retryUnavailable(queue.get(index).first());
             startCurrent(null, 0, true);
         }
+    }
+
+    boolean enqueueNext(Catalog.Song song) {
+        if (song == null || song.tracks().isEmpty()) return false;
+        if (queue.isEmpty() || index < 0 || index >= queue.size()) {
+            play(Collections.singletonList(song), 0, order.mode());
+            return true;
+        }
+        if (!(queue instanceof ArrayList)) {
+            queue = new ArrayList<>(queue);
+        }
+        for (int i = 0; i < queue.size(); i++) {
+            if (Catalog.sameSong(queue.get(i), song)) {
+                if (i == index) return false;
+                order.onMoveNext(index, i);
+                saveSession(true);
+                publish();
+                return true;
+            }
+        }
+        int insertPos = Math.min(queue.size(), index + 1);
+        queue.add(insertPos, song);
+        order.onInsertAfter(index, insertPos);
+        saveSession(true);
+        publish();
+        return true;
+    }
+
+    boolean moveQueueItemNext(int queueIndex) {
+        if (queueIndex < 0 || queueIndex >= queue.size() || index < 0 || queueIndex == index) return false;
+        order.onMoveNext(index, queueIndex);
+        saveSession(true);
+        publish();
+        return true;
+    }
+
+    boolean removeFromQueue(int queueIndex) {
+        if (queueIndex < 0 || queueIndex >= queue.size()) return false;
+        if (queue.size() <= 1) {
+            clearQueue();
+            return true;
+        }
+        if (!(queue instanceof ArrayList)) {
+            queue = new ArrayList<>(queue);
+        }
+        if (queueIndex == index) {
+            int nextIdx = adjacentPlayable(1);
+            if (nextIdx < 0) nextIdx = adjacentPlayable(-1);
+            queue.remove(queueIndex);
+            order.onRemove(queueIndex);
+            if (nextIdx > queueIndex) nextIdx--;
+            if (nextIdx >= 0 && nextIdx < queue.size()) {
+                index = nextIdx;
+                startCurrent(null, 0, playWhenReady);
+            } else {
+                clearQueue();
+            }
+            return true;
+        }
+        queue.remove(queueIndex);
+        order.onRemove(queueIndex);
+        if (queueIndex < index) index--;
+        saveSession(true);
+        publish();
+        return true;
+    }
+
+    void clearQueue() {
+        revision++;
+        if (selectionTask != null) selectionTask.cancel(true);
+        main.removeCallbacks(tick);
+        playWhenReady = false;
+        resumeOnFocusGain = false;
+        resumeOnNetworkRestore = false;
+        releasePlayer(false);
+        activeDevice = null;
+        activeUri = null;
+        activeHit = null;
+        resolution = null;
+        firstChoice = null;
+        track = null;
+        playingSource = "";
+        quality = "";
+        audioSpec = "";
+        position = 0L;
+        duration = 0L;
+        index = -1;
+        queue = new ArrayList<>();
+        order.clear();
+        if (output != null) network.execute(() -> closeRemote(true));
+        saveSession(true);
+        setState(PlaybackState.STATE_NONE, "");
     }
 
     void chooseOutput(Renderer.Device device) {
@@ -549,6 +769,7 @@ public final class PlaybackService extends Service {
 
     void seek(long target) {
         if (track == null) return;
+        trackedUserSeeked = true;
         long clamped = Math.max(0, duration > 0 ? Math.min(target, duration) : target);
         if (output != null && activeDevice != null) {
             lastRemotePlayingPosition = clamped;
@@ -634,6 +855,12 @@ public final class PlaybackService extends Service {
         sameHitRetries = 0;
         advancingQueue = advancing;
         Catalog.Song song = queue.get(index);
+        trackedSong = song;
+        trackedDuration = song.first().duration();
+        trackedListenMs = 0L;
+        trackedLastTickElapsed = 0L;
+        trackedUserSeeked = false;
+        trackedHadError = false;
         Catalog.Track original = preferred == null ? SourcePreferences.preferredTrack(this, song) : preferred;
         notifiedSwitch = null;
         firstChoice = preferred;
@@ -703,6 +930,7 @@ public final class PlaybackService extends Service {
                 original.type(), original.artwork().isEmpty() ? target.artwork() : original.artwork(),
                 original.duration(), original.sourceDetails());
         quality = media.label();
+        audioSpec = formatAudioSpec(media, 0, 0);
         position = pendingSeek;
         duration = track.duration();
         setState(PlaybackState.STATE_BUFFERING, "");
@@ -719,6 +947,9 @@ public final class PlaybackService extends Service {
         playingSource = fallback.sourceName(resolution, activeHit);
         if (playing && historyStore != null && index >= 0 && index < queue.size()) {
             historyStore.record(queue.get(index));
+            trackedLastTickElapsed = SystemClock.elapsedRealtime();
+            if (duration > 0) trackedDuration = duration;
+            maybeTriggerRoamingRefill();
         }
         String platform = fallback.switchedPlatform(activeHit);
         if (playing && !platform.isEmpty() && !activeHit.route().equals(notifiedSwitch)) {
@@ -763,6 +994,12 @@ public final class PlaybackService extends Service {
         try {
             next.setAudioAttributes(AUDIO);
             next.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            if (equalizerEngine != null) {
+                equalizerEngine.attach(next.getAudioSessionId());
+            }
+            if (cachedFile != null) {
+                probeAudioSpecAsync(currentRevision, media, cachedFile);
+            }
             next.setOnInfoListener((mp, what, extra) -> {
                 if (currentRevision != revision || player != mp) return false;
                 if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START || what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
@@ -922,6 +1159,7 @@ public final class PlaybackService extends Service {
     }
 
     private void tick() {
+        accumulateListenTick();
         if (activeDevice != null) {
             syncWakeLocks(state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING);
             int currentRevision = revision;
@@ -1055,6 +1293,8 @@ public final class PlaybackService extends Service {
     }
 
     private void completed() {
+        int next = order.afterCompletion(index, this::playableAt);
+        flushListenTelemetry(false, next == index);
         if (sleepAfterCurrent) {
             sleepAfterCurrent = false;
             sleepDeadlineElapsed = 0L;
@@ -1070,7 +1310,6 @@ public final class PlaybackService extends Service {
             setState(PlaybackState.STATE_STOPPED, "定时关闭：本曲已播完");
             return;
         }
-        int next = order.afterCompletion(index, this::playableAt);
         if (next == index) {
             startCurrent(firstChoice, 0, true);
         } else if (next >= 0) {
@@ -1091,6 +1330,7 @@ public final class PlaybackService extends Service {
     }
 
     private void failPlayback(String detail) {
+        trackedHadError = true;
         boolean shouldWaitNetwork = playWhenReady && !isNetworkOnline();
         revision++;
         main.removeCallbacks(tick);
@@ -1132,6 +1372,9 @@ public final class PlaybackService extends Service {
 
     private void releasePlayer(boolean keepFocus) {
         prepared = false;
+        if (equalizerEngine != null) {
+            equalizerEngine.release();
+        }
         if (player != null) {
             player.release();
             player = null;
@@ -1141,6 +1384,66 @@ public final class PlaybackService extends Service {
             localDataSource = null;
         }
         if (!keepFocus) releaseFocus();
+    }
+
+    private void probeAudioSpecAsync(int currentRevision, Catalog.Media media, java.io.File file) {
+        sources.execute(() -> {
+            android.media.MediaExtractor extractor = new android.media.MediaExtractor();
+            try {
+                extractor.setDataSource(file.getAbsolutePath());
+                for (int i = 0; i < extractor.getTrackCount(); i++) {
+                    android.media.MediaFormat fmt = extractor.getTrackFormat(i);
+                    String mime = fmt.getString(android.media.MediaFormat.KEY_MIME);
+                    if (mime != null && mime.startsWith("audio/")) {
+                        int sr = fmt.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE)
+                                ? fmt.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE) : 0;
+                        int br = fmt.containsKey(android.media.MediaFormat.KEY_BIT_RATE)
+                                ? fmt.getInteger(android.media.MediaFormat.KEY_BIT_RATE) / 1000 : 0;
+                        if (br <= 0 && duration > 0 && file.length() > 0) {
+                            br = (int) Math.round((file.length() * 8.0) / Math.max(1.0, duration));
+                        }
+                        String spec = formatAudioSpec(media, sr, br);
+                        main.post(() -> {
+                            if (currentRevision == revision && !spec.isEmpty()) {
+                                audioSpec = spec;
+                                publish();
+                            }
+                        });
+                        break;
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                try { extractor.release(); } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    static String formatAudioSpec(Catalog.Media media, int probedSampleRate, int probedKbps) {
+        if (media == null) return "";
+        FlacInfo flac = media.flac();
+        String codec;
+        if (media.lossless() || flac != null) codec = "FLAC";
+        else if (media.type() != null && media.type().contains("mp4")) codec = "AAC";
+        else if (media.type() != null && media.type().contains("ogg")) codec = "OGG";
+        else codec = "MP3";
+
+        int sr = flac != null ? flac.sampleRate() : probedSampleRate;
+        int bitDepth = flac != null ? flac.bitDepth() : 0;
+        int kbps = probedKbps > 0 ? probedKbps : media.rate();
+
+        StringBuilder sb = new StringBuilder(codec);
+        if (sr > 0) {
+            String hz = java.math.BigDecimal.valueOf(sr, 3).stripTrailingZeros().toPlainString();
+            sb.append(" · ").append(hz).append(" kHz");
+        }
+        if (bitDepth > 0) {
+            sb.append(" · ").append(bitDepth).append("-bit");
+        }
+        if (kbps > 0) {
+            sb.append(" · ").append(kbps).append(" kbps");
+        }
+        return sb.toString();
     }
 
     private void releaseFocus() {

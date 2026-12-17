@@ -50,6 +50,13 @@ final class SavedRemotePlaylists {
         }
     }
 
+    boolean addIfAbsent(RemotePlaylists.Listing listing) {
+        if (listing == null || indexOf(listing) >= 0) return false;
+        items.add(listing);
+        save();
+        return true;
+    }
+
     private int indexOf(RemotePlaylists.Listing listing) {
         if (listing == null) return -1;
         for (int i = 0; i < items.size(); i++) {

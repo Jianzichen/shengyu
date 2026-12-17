@@ -4,14 +4,14 @@
 
 [简体中文](README.md) | **English**
 
-A native Android music player crafted for login-free unified multi-platform listening, instant source fallback, and Sonos / DLNA casting.
+A native Android lossless music player — unified 4-platform catalog, on-device login-free recommendations, native EQ, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-2.0.5-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.1.0-D95338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v2.0.5)](https://github.com/Jianzichen/shengyu/releases/latest)
+[Download Latest Release APK (v2.1.0)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 
@@ -19,28 +19,29 @@ A native Android music player crafted for login-free unified multi-platform list
 
 ## Key Features
 
-1. **Unified Multi-Platform Library & Login-Free Discovery**
-   - Aggregates NetEase Cloud Music, QQ Music, Kuwo, and Kugou into a single unified catalog: Discover presents interleaved editorial charts (including Douyin trending charts), curated platform playlists with source labels, and hot tracks without switching tabs.
-   - Dedicated **Category Explore** detail pages and an **Artist Sheet** (tap any artist in the player to browse top tracks across platforms).
-2. **Parallel Search, Strict Deduplication & Spotify-Style Grouping**
-   - Single-box parallel search across all enabled platforms with live autocomplete suggestions and persistent search history (single-item delete & clear all).
-   - Normalizes and merges duplicate recordings by title + artist + version (keeping distinct versions like Live / Remix / Cover / Instrumental or tracks differing by >5 seconds separate), appending asynchronously without reordering existing results.
-   - Top platform filter chips with **Top Result / Songs / Artists / Albums / Playlists** grouping; song rows show restrained monochrome platform tags (only lossless is accented).
-3. **Automatic Full-Track Fallback + Manual Source Switcher Drawer**
-   - Automatically verifies full track duration and falls back across platforms or LX scripts when a track is restricted or preview-only, with 15-second next-track pre-resolve and lyrics prefetch.
-   - Clickable **Source Pill** right under the player title (e.g., `NetEase · 320k ▾`) opens a bottom **Source Switcher Drawer** listing matching versions across platforms with duration, quality, and playability — switching sources preserves current playback position and queue, and remembers your preferred source in favorites and playlists.
-4. **LX Music Custom Sources (Native QuickJS-NG Engine)**
-   - Powered by an embedded **QuickJS-NG** engine (zero hidden WebView), supporting **remote URL import**, **local `.js` file import**, **one-tap script updates**, and **per-source speed/health diagnostics**.
-5. **Multi-Device DLNA & Sonos Casting**
-   - Persistent top output pill and **DLNA Music Casting** manager supporting SSDP discovery and **saving multiple DLNA / Sonos speakers or TVs** (plus manual LAN IP/port entry) with per-room volume memory.
-   - Hardware volume keys control remote speaker volume (with a 2-second vertical HUD outside the fullscreen player) and 3-tier Sonos FLAC negotiation (`≤48 kHz` FLAC → 16-bit FLAC → compatible lossy).
-6. **Fluid-Mesh Player, Drag-to-Seek Lyrics & Sleep Timer**
-   - Fullscreen player features a 4-quadrant cover-extracted animated fluid mesh backdrop, pure large-rounded square cover art, hairline seek bar, and a floating frosted-glass mini player (bottom hairline progress, horizontal swipe to skip, upward swipe to expand).
-   - Left-aligned large-typography synced lyrics with automatic bilingual translation enrichment and a **drag-to-seek center timestamp guideline**.
-   - Built-in **Sleep Timer** (`15 / 30 / 60 min` or after current track) that cleanly stops both local playback and DLNA/Sonos casting; clean **System / Light / Dark** appearance modes.
-7. **Mine Library, Source Manager, Play-While-Caching & Quality Policy**
-   - Streamlined 3-Tab navigation (**Discover / Search / Mine**) with **Liked Songs** & **Recent Plays** shortcut cards, **All / Owned / Saved** playlist filters, and a 2-column cover grid.
-   - Settings includes a dedicated **Source Manager** (platform toggles, priority ordering, and default quality policies), **disk LRU audio cache**, native `MediaSession` controls, in-app update download & install (with browser fallback), and OEM background playback guides.
+1. **Unified 4-Platform Library & Login-Free Discovery**
+   - Aggregates NetEase Cloud Music, QQ Music, Kuwo, and Kugou into a single catalog with a local **Continue Listening** 2×2 shortcut grid, real-cover editorial charts (auto-promoting the currently playing card to the front), multi-platform curated playlists, and live animated EQ badges on active entry cards.
+   - Dedicated **Category Explore** pages and an **Artist Sheet** aggregating top tracks across platforms.
+2. **On-Device Taste Profile & Login-Free Personal Recommendations**
+   - Learns locally from completed listens, repeats, favorites, playlist additions, and genuine quick skips (14-day exponential half-life decay, daily anti-drift cap, language & 4 time-of-day affinities) — **zero account required, zero cloud tracking**.
+   - **Daily Mix (25 tracks)** powered by 4-way login-free recall (public playlist co-occurrence, similar songs, favorite artist deep cuts, and chart exploration) with version-noise filtering, per-artist diversity caps, transparent recommendation reasons, one-tap refresh, and an 8-style cold-start picker for new users.
+   - **Personal Roaming (Infinite Radio)** with a 60-track sliding queue window, **Start Song Radio** from any track, two-level **Dislike** (hide song with instant reserve refill / block artist), and transparent profile management in Settings.
+3. **Parallel Search, Strict Deduplication & Clean Grouping**
+   - Single-box parallel search with live autocomplete, persistent search history, streaming incremental append, and lightweight shimmer skeletons.
+   - Normalizes and merges duplicate recordings while preserving distinct versions (Live / Remix / Cover / Instrumental or >5s duration delta), grouped cleanly into **Top Result / Songs / Artists / Playlists**.
+4. **Automatic Full-Track Fallback, Source Switcher & Real Audio Specs**
+   - Automatically verifies full track duration and falls back across platforms or LX scripts on preview/restricted streams, with 15-second next-track pre-resolve.
+   - Clickable **Source Pill** opens a bottom **Source Switcher Drawer** showing **real audio specifications** (e.g., `FLAC · 44.1 kHz · 16-bit · 920 kbps`) and switches sources while keeping playback position and queue intact.
+5. **Native Equalizer EQ, Queue Editing & QuickJS-NG LX Sources**
+   - Zero-dependency Android native `Equalizer` + `BassBoost` with **6 presets (Flat / Pop / Vocal / Bass / Classical / Custom), 5-band sliders, and bass boost**.
+   - Full queue control: **Play Next**, pin-to-next, remove from queue, save queue as playlist, clear queue, and auto-roam toggle.
+   - Embedded **QuickJS-NG** engine (no WebView) for LX custom audio scripts via remote URL or local `.js` import.
+6. **Fluid-Mesh Player & Silky Synchronized Lyrics**
+   - 64×64 offscreen-rendered 28fps fluid mesh backdrop, horizontal cover swipe-to-skip, full-area pull-down dismiss, frosted-glass mini player, and horizontal swipe across main tabs.
+   - **Tap-any-line to seek**, native `OverScroller` fling inertia & rubber-band overscroll, drag-to-seek center guideline, **`±0.5s` offset fine-tuning**, and bilingual translation toggle.
+7. **Playlist Link Import, JSON Backup, Casting & Multi-Mirror Updater**
+   - One-tap **external playlist link import** (NetEase / QQ / Kuwo share links), in-playlist live filter & sort (Default / Reverse / Title), and **local JSON backup & restore** via Android SAF (no credentials exported).
+   - Multi-device **DLNA / Sonos casting** (hardware volume keys + per-room volume memory + 3-tier FLAC negotiation) and **multi-mirror racing + 4-thread Range chunked updater** with mandatory SHA-256 and same-certificate verification.
 
 ---
 
@@ -48,7 +49,7 @@ A native Android music player crafted for login-free unified multi-platform list
 
 Install directly on Android 8.0+ devices (`app.shengyu.music`):
 
-- **[Download Latest Release on GitHub Releases (v2.0.5)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v2.0.5` · `versionCode 57`)
+- **[Download Latest Release on GitHub Releases (v2.1.0)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v2.1.0` · `versionCode 58`)
 
 ---
 
