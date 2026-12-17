@@ -6,12 +6,12 @@
 
 A native Android lossless music player — unified 4-platform catalog, on-device login-free recommendations, native EQ, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-2.1.1-D94338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.1.2-D94338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v2.1.1)](https://github.com/Jianzichen/shengyu/releases/latest)
+[Download Latest Release APK (v2.1.2)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 
@@ -49,7 +49,7 @@ A native Android lossless music player — unified 4-platform catalog, on-device
 
 Install directly on Android 8.0+ devices (`app.shengyu.music`):
 
-- **[Download Latest Release on GitHub Releases (v2.1.1)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v2.1.1` · `versionCode 59`)
+- **[Download Latest Release on GitHub Releases (v2.1.2)](https://github.com/Jianzichen/shengyu/releases/latest)** (`v2.1.2` · `versionCode 60`)
 
 ---
 

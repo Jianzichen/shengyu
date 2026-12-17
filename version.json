@@ -1,14 +1,14 @@
 {
-  "versionCode": 59,
-  "versionName": "2.1.1",
-  "sha256": "89554465b4abf91aee43848fa8b3464d92c612487e412a1300d0a8cf0f77a02d",
-  "originUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.1-release.apk",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.1-release.apk",
+  "versionCode": 60,
+  "versionName": "2.1.2",
+  "sha256": "c114f4e44f20c7545106f1747786f5f1f6db3796ceff1c83d939dabd8f5fed44",
+  "originUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.2-release.apk",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.2-release.apk",
   "mirrors": [
-    "https://dl.chenzijian.cn/shengyu/shengyu-2.1.1-release.apk",
-    "https://gh-proxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.1-release.apk",
-    "https://mirror.ghproxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.1-release.apk"
+    "https://dl.chenzijian.cn/shengyu/shengyu-2.1.2-release.apk",
+    "https://gh-proxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.2-release.apk",
+    "https://mirror.ghproxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.2-release.apk"
   ],
   "pageUrl": "https://github.com/Jianzichen/shengyu/releases/latest",
-  "notes": "1. 修复「外部歌单链接导入」弹窗点击「粘贴」按钮误按洛雪脚本地址校验并提示「剪贴板里没有有效的脚本地址」的问题，现直接支持粘贴完整歌单分享文案与短链\n2. 同步修正粘贴空剪贴板提示文案为「剪贴板为空」"
+  "notes": "1. 优化发现页「继续聆听」逻辑：仅展示实际点播过的自建/收藏歌单并按最近播放倒序排列，刚导入或新建但未播放的歌单不再默认占位"
 }

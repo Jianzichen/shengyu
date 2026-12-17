@@ -133,6 +133,7 @@ public final class MainActivity extends Activity {
     private final List<SongRowBinding> browseRowBindings = new ArrayList<>();
     private final List<SongRowBinding> overlayRowBindings = new ArrayList<>();
     private final List<OriginCardBinding> originCardBindings = new ArrayList<>();
+    private final List<String> recentPlayedOrigins = new ArrayList<>();
     private String activeOriginKey = "";
     private int coverSwipeDir;
     private String playerModeBanner = "";
@@ -394,6 +395,7 @@ public final class MainActivity extends Activity {
         dangerColor = theme.danger;
         dangerSoft = theme.dangerSoft;
         loadFavorites();
+        loadRecentPlayedOrigins();
         lyricsShowTranslation = getPreferences(MODE_PRIVATE).getBoolean("lyrics_show_translation", true);
         loadSonosAddress();
         lxSources = new LxSources(this);
@@ -3809,23 +3811,30 @@ public final class MainActivity extends Activity {
             favIcon.addView(heart, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
             quickCards.add(buildContinueCard("favorites", favIcon, "我喜欢的音乐", favorites.size() + " 首收藏", () -> enter(Page.FAVORITES)));
         }
-        if (library != null) {
-            for (PlaylistLibrary.Playlist pl : library.all()) {
-                if (quickCards.size() >= 4) break;
-                FrameLayout cov = playlistCover(pl, 8);
-                quickCards.add(buildContinueCard("playlist:" + pl.id(), cov, pl.name(), pl.songs().size() + " 首", () -> {
-                    activeList = pl;
-                    openTab(Tab.MINE);
-                    playlistReturnTab = Tab.DISCOVER;
-                }));
-            }
-        }
-        if (savedRemotePlaylists != null) {
-            for (RemotePlaylists.Listing r : savedRemotePlaylists.all()) {
-                if (quickCards.size() >= 4) break;
-                FrameLayout cov = artwork(8);
-                setArtwork((ImageView) cov.getChildAt(1), r.artwork());
-                quickCards.add(buildContinueCard("remote:" + r.platform() + ":" + r.id(), cov, r.title(), SourcePreferences.shortName(r.platform()), () -> openRemotePlaylist(r)));
+        for (String origin : recentPlayedOrigins) {
+            if (quickCards.size() >= 4) break;
+            if (origin.startsWith("playlist:") && library != null) {
+                String targetId = origin.substring("playlist:".length());
+                for (PlaylistLibrary.Playlist pl : library.all()) {
+                    if (pl.id().equals(targetId) && !pl.songs().isEmpty()) {
+                        FrameLayout cov = playlistCover(pl, 8);
+                        quickCards.add(buildContinueCard(origin, cov, pl.name(), pl.songs().size() + " 首", () -> {
+                            activeList = pl;
+                            openTab(Tab.MINE);
+                            playlistReturnTab = Tab.DISCOVER;
+                        }));
+                        break;
+                    }
+                }
+            } else if (origin.startsWith("remote:") && savedRemotePlaylists != null) {
+                for (RemotePlaylists.Listing r : savedRemotePlaylists.all()) {
+                    if (("remote:" + r.platform() + ":" + r.id()).equals(origin)) {
+                        FrameLayout cov = artwork(8);
+                        setArtwork((ImageView) cov.getChildAt(1), r.artwork());
+                        quickCards.add(buildContinueCard(origin, cov, r.title(), SourcePreferences.shortName(r.platform()), () -> openRemotePlaylist(r)));
+                        break;
+                    }
+                }
             }
         }
         if (quickCards.isEmpty()) return;
@@ -7540,6 +7549,9 @@ public final class MainActivity extends Activity {
         if (!java.util.Objects.equals(prevOrigin, activeOriginKey) && page != Page.MAIN) {
             browseDirty = true;
         }
+        if (activeOriginKey.startsWith("playlist:") || activeOriginKey.startsWith("remote:")) {
+            recordPlayedOrigin(activeOriginKey);
+        }
 
         keepService();
         playback.play(queue, selectedIndex, mode);
@@ -7621,6 +7633,26 @@ public final class MainActivity extends Activity {
             if (page == Page.FAVORITES) renderKeepingScroll();
         else if (tab == Tab.MINE) refreshBrowse();
         }
+    }
+
+    private void loadRecentPlayedOrigins() {
+        recentPlayedOrigins.clear();
+        String raw = getPreferences(MODE_PRIVATE).getString("recent_played_origins", "");
+        if (raw == null || raw.isEmpty()) return;
+        for (String item : raw.split("\\|")) {
+            if (!item.isEmpty() && !recentPlayedOrigins.contains(item)) recentPlayedOrigins.add(item);
+        }
+    }
+
+    private void recordPlayedOrigin(String originKey) {
+        if (originKey == null || originKey.isEmpty()) return;
+        recentPlayedOrigins.remove(originKey);
+        recentPlayedOrigins.add(0, originKey);
+        while (recentPlayedOrigins.size() > 10) recentPlayedOrigins.remove(recentPlayedOrigins.size() - 1);
+        getPreferences(MODE_PRIVATE).edit()
+                .putString("recent_played_origins", String.join("|", recentPlayedOrigins))
+                .apply();
+        if (page != Page.MAIN) browseDirty = true;
     }
 
     private void loadFavorites() {
