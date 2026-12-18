@@ -871,7 +871,8 @@ public final class PlaybackService extends Service {
         pendingSeek = from;
         boolean allowCrossPlatform = preferred == null;
         resolution = fallback.session(original,
-                QualityPreferences.resolveQuality(this, output != null && output.sonos()), allowCrossPlatform);
+                QualityPreferences.resolveQuality(this, output != null && output.sonos()),
+                allowCrossPlatform, song.tracks());
         saveSession(true);
         select("");
     }

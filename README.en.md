@@ -6,12 +6,12 @@
 
 A native Android lossless music player — unified 4-platform catalog, on-device login-free recommendations, native EQ, and Sonos / DLNA casting.
 
-[![Version](https://img.shields.io/badge/Version-2.1.3-D94338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.1.4-D94338?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jianzichen/shengyu/total?label=Downloads&color=3E7C6B&style=flat-square)](https://github.com/Jianzichen/shengyu/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E7C6B?style=flat-square)](https://github.com/Jianzichen/shengyu/releases/latest)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-525B66?style=flat-square)](LICENSE)
 
-[Download Latest Release APK (v2.1.3)](https://github.com/Jianzichen/shengyu/releases/latest)
+[Download Latest Release APK (v2.1.4)](https://github.com/Jianzichen/shengyu/releases/latest)
 
 </div>
 

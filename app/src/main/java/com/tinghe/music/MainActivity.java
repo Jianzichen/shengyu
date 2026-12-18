@@ -2490,7 +2490,7 @@ public final class MainActivity extends Activity {
         gap(body, 9);
         String cacheSummary = "已用 " + AudioDiskCache.formatBytes(AudioDiskCache.usedBytes(this))
                 + " · 上限 " + AudioDiskCache.limitLabel(AudioDiskCache.limitMb(this));
-        LinearLayout cacheRow = sheetRow("folder", "边听边存缓存", cacheSummary, false, this::showCacheSettingsSheet);
+        LinearLayout cacheRow = sheetRow("storage", "边听边存缓存", cacheSummary, false, this::showCacheSettingsSheet);
         cacheRow.setBackground(shape(surface, 16));
         cacheRow.addView(new Glyph("forward", muted), sized(34, 42));
         body.addView(cacheRow, matchWrap());
@@ -2500,7 +2500,7 @@ public final class MainActivity extends Activity {
         gap(body, 9);
         int count = lxSources.all().size();
         String lxSummary = count == 0 ? "导入洛雪 JS 脚本以增强当前平台取流" : "已导入 " + count + " 个脚本 · 点此管理";
-        LinearLayout sources = sheetRow("sliders", "洛雪自定义音源", lxSummary, false, this::showSourceManager);
+        LinearLayout sources = sheetRow("code", "洛雪自定义音源", lxSummary, false, this::showSourceManager);
         sources.setBackground(shape(surface, 16));
         sources.addView(new Glyph("forward", muted), sized(34, 42));
         body.addView(sources, matchWrap());
@@ -2521,7 +2521,7 @@ public final class MainActivity extends Activity {
         String tasteSummary = topArtistCount == 0
                 ? "本地听歌画像学习中 · 零云端上传"
                 : "已学习 " + topArtistCount + " 位偏好歌手" + (blockedCount > 0 ? " · 已屏蔽 " + blockedCount + " 项" : "");
-        LinearLayout tasteRow = sheetRow("user", "口味画像与推荐管理", tasteSummary, false, this::showTasteProfileSheet);
+        LinearLayout tasteRow = sheetRow("sparkles", "口味画像与推荐管理", tasteSummary, false, this::showTasteProfileSheet);
         tasteRow.setBackground(shape(surface, 16));
         tasteRow.addView(new Glyph("forward", muted), sized(34, 42));
         body.addView(tasteRow, matchWrap());
@@ -2995,7 +2995,7 @@ public final class MainActivity extends Activity {
                 false, this::editSonos), matchWrap());
         content.addView(sheetRow("search", "重新查找", "", false, this::scanOutputs), matchWrap());
         if (!savedDlnaList.isEmpty()) {
-            content.addView(sheetRow("close", "清空全部已保存设备", "", false, () -> {
+            content.addView(sheetRow("trash", "清空全部已保存设备", "", false, () -> {
                 savedDlnaList.clear();
                 resolvedDlna.clear();
                 persistDlnaList();
@@ -3089,11 +3089,11 @@ public final class MainActivity extends Activity {
                     String summary = state + " · 成功 " + health.successes() + " · 失败 " + health.failures();
                     boolean canMoveUp = i > 0;
                     boolean canMoveDown = i + 1 < installed.size();
-                    content.addView(sheetRow("wave", source.name(), summary, false,
+                    content.addView(sheetRow("code", source.name(), summary, false,
                             () -> showSheet(source.name(), (details, actions) -> {
                                 String hostLabel = LxSources.isLocal(source) ? "本地导入脚本" : URI.create(source.url()).getHost();
                                 actions.addView(label(hostLabel, 13, muted, false), matchWrap());
-                                actions.addView(sheetRow("sliders", "测速与诊断", "验证初始化与实际取流耗时", false, () -> {
+                                actions.addView(sheetRow("pulse", "测速与诊断", "验证初始化与实际取流耗时", false, () -> {
                                     details.dismiss();
                                     diagnoseLxSource(source);
                                 }), matchWrap());
@@ -3354,7 +3354,7 @@ public final class MainActivity extends Activity {
                     + "（重播已缓存歌曲免流量秒开）", 13, muted, false), matchWrap());
             gap(content, 10);
             for (int mb : AudioDiskCache.LIMIT_OPTIONS_MB) {
-                content.addView(sheetRow("folder", AudioDiskCache.limitLabel(mb), "", mb == current, () -> {
+                content.addView(sheetRow("storage", AudioDiskCache.limitLabel(mb), "", mb == current, () -> {
                     AudioDiskCache.setLimitMb(this, mb);
                     dialog.dismiss();
                     if (page == Page.APPEARANCE) render();
@@ -3820,7 +3820,7 @@ public final class MainActivity extends Activity {
         if (song == null || tasteProfile == null) return;
         String artist = TasteProfileStore.primaryArtist(song.first().artist());
         showSheet("减少推荐", (dialog, content) -> {
-            content.addView(sheetRow("close", "不再推荐这首歌", "移出推荐列表并自动补位新歌", false, () -> {
+            content.addView(sheetRow("ban", "不再推荐这首歌", "移出推荐列表并自动补位新歌", false, () -> {
                 dialog.dismiss();
                 tasteProfile.dislikeSong(song);
                 replaceDislikedInDailyMix(song, null);
@@ -5337,10 +5337,11 @@ public final class MainActivity extends Activity {
         });
         sheet = dialog;
         fill.accept(dialog, content);
+        window.setWindowAnimations(0);
+        pane.setTranslationY(dp(28));
+        pane.setAlpha(0f);
         dialog.show();
         window.setLayout(-1, -2);
-        pane.setTranslationY(dp(36));
-        pane.setAlpha(0.25f);
         pane.animate().translationY(0f).alpha(1f)
                 .setDuration(220L)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
@@ -5388,7 +5389,7 @@ public final class MainActivity extends Activity {
                         }
                     }
                 }), matchWrap());
-                content.addView(sheetRow("wave", "以此曲开启漫游", "生成同风格无限续播电台", false, () -> {
+                content.addView(sheetRow("radio", "以此曲开启漫游", "生成同风格无限续播电台", false, () -> {
                     dialog.dismiss();
                     startPersonalRoaming(song);
                 }), matchWrap());
@@ -5408,25 +5409,25 @@ public final class MainActivity extends Activity {
                 }), matchWrap());
             }
             if (!primary.needsSearch()) {
-                content.addView(sheetRow("sliders", "切换音源", "查看四平台可用版本与音质", false, () -> {
+                content.addView(sheetRow("swap", "切换音源", "查看四平台可用版本与音质", false, () -> {
                     dialog.dismiss();
                     boolean isCurrent = now != null && now.song() != null && Catalog.sameSong(now.song(), song);
                     showTrackSources(isCurrent ? now.song() : song, isCurrent);
                 }), matchWrap());
             }
             if (page == Page.PLAYER && playback != null && playback.equalizer() != null) {
-                content.addView(sheetRow("wave", "音效与均衡器 (EQ)", playback.equalizer().summary(), false, () -> {
+                content.addView(sheetRow("sliders", "音效与均衡器 (EQ)", playback.equalizer().summary(), false, () -> {
                     dialog.dismiss();
                     showEqualizerSheet();
                 }), matchWrap());
             }
             if (page == Page.DAILY_MIX || (playback != null && playback.isRoaming())) {
-                content.addView(sheetRow("close", "不喜欢 / 减少推荐", "屏蔽本曲或该歌手的后续推荐", false, () -> {
+                content.addView(sheetRow("ban", "不喜欢 / 减少推荐", "屏蔽本曲或该歌手的后续推荐", false, () -> {
                     dialog.dismiss();
                     showDislikeSheet(song);
                 }), matchWrap());
             }
-            if (owner != null) content.addView(sheetRow("close", "从此歌单移除", "", false, () -> {
+            if (owner != null) content.addView(sheetRow("trash", "从此歌单移除", "", false, () -> {
                 dialog.dismiss();
                 library.remove(owner, song);
                 renderKeepingScroll();
@@ -6824,69 +6825,88 @@ public final class MainActivity extends Activity {
         return t.replace("MP3 · ", "").replace(" kbps", "k").trim();
     }
 
+    private static String platformIcon(String platform) {
+        if (platform == null) return "note";
+        if (platform.contains("网易")) return "plat-netease";
+        if (platform.contains("QQ") || platform.contains("qq")) return "plat-qq";
+        if (platform.contains("酷我")) return "plat-kuwo";
+        if (platform.contains("酷狗")) return "plat-kugou";
+        return "note";
+    }
+
     private void showSourcePreferencesSheet() {
         showSheet("来源管理", (dialog, content) -> {
             content.addView(label("调整平台开关与优先级顺序（排在前面的平台优先作为默认播放源）", 12.5f, muted, false), matchWrap());
             gap(content, 12);
-            List<String> ordered = SourcePreferences.orderedPlatforms(this);
-            for (int i = 0; i < ordered.size(); i++) {
-                final String platform = ordered.get(i);
-                final boolean enabled = SourcePreferences.isEnabled(this, platform);
-                LinearLayout item = row();
-                item.setGravity(Gravity.CENTER_VERTICAL);
-                item.setPadding(dp(14), dp(10), dp(10), dp(10));
-                item.setBackground(shape(panelMuted, 14));
+            LinearLayout listHolder = column();
+            content.addView(listHolder, matchWrap());
+            final Runnable[] refreshRef = new Runnable[1];
+            refreshRef[0] = () -> {
+                listHolder.removeAllViews();
+                List<String> ordered = SourcePreferences.orderedPlatforms(this);
+                for (int i = 0; i < ordered.size(); i++) {
+                    final String platform = ordered.get(i);
+                    final boolean enabled = SourcePreferences.isEnabled(this, platform);
+                    LinearLayout item = row();
+                    item.setGravity(Gravity.CENTER_VERTICAL);
+                    item.setPadding(dp(12), dp(10), dp(10), dp(10));
+                    item.setBackground(shape(panelMuted, 14));
 
-                TextView rankView = single(String.valueOf(i + 1), 13, enabled ? accent : muted, true);
-                rankView.setGravity(Gravity.CENTER);
-                item.addView(rankView, sized(22, 24));
+                    TextView rankView = single(String.valueOf(i + 1), 13, enabled ? accent : muted, true);
+                    rankView.setGravity(Gravity.CENTER);
+                    item.addView(rankView, sized(20, 24));
 
-                LinearLayout meta = column();
-                meta.setPadding(dp(8), 0, dp(8), 0);
-                meta.addView(single(SourcePreferences.shortName(platform), 15, enabled ? ink : muted, true));
-                meta.addView(single(enabled ? "已启用" : "已关闭", 11.5f, muted, false));
-                item.addView(meta, weight());
+                    Glyph pIcon = new Glyph(platformIcon(platform), enabled ? ink : muted);
+                    pIcon.setGlyphSize(18);
+                    LinearLayout.LayoutParams piLp = sized(26, 26);
+                    piLp.leftMargin = dp(4);
+                    item.addView(pIcon, piLp);
 
-                if (i > 0) {
-                    Glyph up = icon("chevron-up", "上移", muted, () -> {
-                        SourcePreferences.move(this, platform, -1);
-                        dialog.dismiss();
-                        if (page == Page.APPEARANCE) render();
-                        showSourcePreferencesSheet();
-                    });
-                    up.setGlyphSize(16);
-                    item.addView(up, sized(32, 34));
-                }
-                if (i + 1 < ordered.size()) {
-                    Glyph down = icon("chevron-down", "下移", muted, () -> {
-                        SourcePreferences.move(this, platform, 1);
-                        dialog.dismiss();
-                        if (page == Page.APPEARANCE) render();
-                        showSourcePreferencesSheet();
-                    });
-                    down.setGlyphSize(16);
-                    item.addView(down, sized(32, 34));
-                }
-                TextView toggle = single(enabled ? "开启" : "关闭", 12, enabled ? onAccent : muted, true);
-                toggle.setGravity(Gravity.CENTER);
-                toggle.setPadding(dp(12), dp(6), dp(12), dp(6));
-                toggle.setBackground(shape(enabled ? accent : surface, 99));
-                toggle.setOnClickListener(v -> {
-                    if (!SourcePreferences.setEnabled(this, platform, !enabled)) {
-                        Toast.makeText(this, "至少保留一个启用的音乐平台", Toast.LENGTH_SHORT).show();
-                        return;
+                    LinearLayout meta = column();
+                    meta.setPadding(dp(8), 0, dp(8), 0);
+                    meta.addView(single(SourcePreferences.shortName(platform), 15, enabled ? ink : muted, true));
+                    meta.addView(single(enabled ? "已启用" : "已关闭", 11.5f, muted, false));
+                    item.addView(meta, weight());
+
+                    if (i > 0) {
+                        Glyph up = icon("chevron-up", "上移", muted, () -> {
+                            SourcePreferences.move(this, platform, -1);
+                            if (page == Page.APPEARANCE) render();
+                            refreshRef[0].run();
+                        });
+                        up.setGlyphSize(16);
+                        item.addView(up, sized(32, 34));
                     }
-                    dialog.dismiss();
-                    if (page == Page.APPEARANCE) render();
-                    showSourcePreferencesSheet();
-                });
-                LinearLayout.LayoutParams tLp = sized(-2, -2);
-                tLp.leftMargin = dp(6);
-                item.addView(toggle, tLp);
+                    if (i + 1 < ordered.size()) {
+                        Glyph down = icon("chevron-down", "下移", muted, () -> {
+                            SourcePreferences.move(this, platform, 1);
+                            if (page == Page.APPEARANCE) render();
+                            refreshRef[0].run();
+                        });
+                        down.setGlyphSize(16);
+                        item.addView(down, sized(32, 34));
+                    }
+                    TextView toggle = single(enabled ? "开启" : "关闭", 12, enabled ? onAccent : muted, true);
+                    toggle.setGravity(Gravity.CENTER);
+                    toggle.setPadding(dp(12), dp(6), dp(12), dp(6));
+                    toggle.setBackground(shape(enabled ? accent : surface, 99));
+                    toggle.setOnClickListener(v -> {
+                        if (!SourcePreferences.setEnabled(this, platform, !enabled)) {
+                            Toast.makeText(this, "至少保留一个启用的音乐平台", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (page == Page.APPEARANCE) render();
+                        refreshRef[0].run();
+                    });
+                    LinearLayout.LayoutParams tLp = sized(-2, -2);
+                    tLp.leftMargin = dp(6);
+                    item.addView(toggle, tLp);
 
-                content.addView(item, matchWrap());
-                gap(content, 8);
-            }
+                    listHolder.addView(item, matchWrap());
+                    gap(listHolder, 8);
+                }
+            };
+            refreshRef[0].run();
             gap(content, 8);
             content.addView(sheetRow("wave", "默认音质设置", QualityPreferences.summary(this), false, () -> {
                 dialog.dismiss();
@@ -6967,34 +6987,31 @@ public final class MainActivity extends Activity {
                 gap(content, 10);
             }
             LinearLayout listHolder = column();
-            Runnable renderCandidates = () -> {
-                listHolder.removeAllViews();
-                for (Catalog.Track candidate : candidates) {
-                    boolean selected = current != null && candidate.audio().equals(current.audio());
-                    String dur = candidate.duration() > 0 ? formatTime(candidate.duration()) : "--:--";
-                    String status = candidate.blocksDirectPlayback() ? "VIP/受限"
-                            : (candidate.restricted() ? "试听/VIP" : "可播放");
-                    String qualityHint = ("audio/flac".equals(candidate.type()) ? "无损 FLAC" : "320k / 标准");
-                    String sub = dur + " · " + qualityHint + " · " + status;
-                    listHolder.addView(sheetRow("sliders", SourcePreferences.shortName(candidate.source()), sub, selected, () -> {
-                        dialog.dismiss();
-                        keepService();
-                        rememberPreferredSource(song, candidate);
-                        if (playingCurrent) {
-                            playback.chooseSource(candidate);
-                            Toast.makeText(this, "已切换至 " + SourcePreferences.shortName(candidate.source()), Toast.LENGTH_SHORT).show();
-                        } else {
-                            List<Catalog.Track> reordered = new ArrayList<>();
-                            reordered.add(candidate);
-                            for (Catalog.Track t : candidates) {
-                                if (!t.audio().equals(candidate.audio())) reordered.add(t);
-                            }
-                            play(Collections.singletonList(new Catalog.Song(reordered)), 0, PlaybackOrder.Mode.SEQUENTIAL);
+            java.util.function.Consumer<Catalog.Track> appendCandidate = candidate -> {
+                boolean selected = current != null && candidate.audio().equals(current.audio());
+                String dur = candidate.duration() > 0 ? formatTime(candidate.duration()) : "--:--";
+                String status = candidate.blocksDirectPlayback() ? "VIP/受限"
+                        : (candidate.restricted() ? "试听/VIP" : "可播放");
+                String qualityHint = ("audio/flac".equals(candidate.type()) ? "无损 FLAC" : "320k / 标准");
+                String sub = dur + " · " + qualityHint + " · " + status;
+                listHolder.addView(sheetRow(platformIcon(candidate.source()), SourcePreferences.shortName(candidate.source()), sub, selected, () -> {
+                    dialog.dismiss();
+                    keepService();
+                    rememberPreferredSource(song, candidate);
+                    if (playingCurrent) {
+                        playback.chooseSource(candidate);
+                        Toast.makeText(this, "已切换至 " + SourcePreferences.shortName(candidate.source()), Toast.LENGTH_SHORT).show();
+                    } else {
+                        List<Catalog.Track> reordered = new ArrayList<>();
+                        reordered.add(candidate);
+                        for (Catalog.Track t : candidates) {
+                            if (!t.audio().equals(candidate.audio())) reordered.add(t);
                         }
-                    }), matchWrap());
-                }
+                        play(Collections.singletonList(new Catalog.Song(reordered)), 0, PlaybackOrder.Mode.SEQUENTIAL);
+                    }
+                }), matchWrap());
             };
-            renderCandidates.run();
+            for (Catalog.Track candidate : candidates) appendCandidate.accept(candidate);
             content.addView(listHolder, matchWrap());
 
             if (!missingPlatforms.isEmpty() && current != null && !current.title().isEmpty()) {
@@ -7021,7 +7038,7 @@ public final class MainActivity extends Activity {
                             if (isDestroyed() || !dialog.isShowing()) return;
                             if (foundTrack != null && candidates.stream().noneMatch(t -> t.audio().equals(foundTrack.audio()))) {
                                 candidates.add(foundTrack);
-                                renderCandidates.run();
+                                appendCandidate.accept(foundTrack);
                             }
                             if (finished) probing.setVisibility(View.GONE);
                         });
@@ -7176,7 +7193,7 @@ public final class MainActivity extends Activity {
             TextView clearBtn = pill("清空记录", () -> {
                 if (playback != null && playback.history() != null) playback.history().clear();
                 dialog.dismiss();
-                if (tab == Tab.MINE) render();
+                render();
                 Toast.makeText(this, "已清空最近播放", Toast.LENGTH_SHORT).show();
             });
             clearBtn.setTextColor(muted);
@@ -7406,7 +7423,7 @@ public final class MainActivity extends Activity {
             }
             return;
         }
-        if (key.equals(lyricsTrackKey) && lyricsTask != null && !lyricsTask.isDone()) return;
+        if (key.equals(lyricsTrackKey)) return;
         lyricsTrackKey = key;
         if (lyricsTask != null) lyricsTask.cancel(true);
         playerLyricsView.setOffsetMs(savedLyricsOffset(key));
@@ -8257,6 +8274,100 @@ public final class MainActivity extends Activity {
                     canvas.drawLine(12, 4, 12, 20, paint);
                     canvas.drawLine(16, 8, 16, 16, paint);
                     canvas.drawLine(20, 10, 20, 14, paint);
+                    break;
+                case "code":
+                    // Script / LX custom source: </>
+                    path.moveTo(8.2f, 8f); path.lineTo(4.2f, 12f); path.lineTo(8.2f, 16f);
+                    path.moveTo(15.8f, 8f); path.lineTo(19.8f, 12f); path.lineTo(15.8f, 16f);
+                    path.moveTo(13.6f, 6.2f); path.lineTo(10.4f, 17.8f);
+                    canvas.drawPath(path, paint);
+                    break;
+                case "storage":
+                    // Cache disk / storage box
+                    canvas.drawRoundRect(4f, 5.5f, 20f, 18.5f, 2.8f, 2.8f, paint);
+                    canvas.drawLine(4.5f, 13f, 19.5f, 13f, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(16.2f, 15.8f, 1.1f, paint);
+                    canvas.drawCircle(12.8f, 15.8f, 1.1f, paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    break;
+                case "sparkles":
+                    // Four-point star + accent spark for taste profile / recommendation
+                    path.moveTo(11f, 4.2f);
+                    path.quadTo(11.4f, 10.6f, 17.8f, 11f);
+                    path.quadTo(11.4f, 11.4f, 11f, 17.8f);
+                    path.quadTo(10.6f, 11.4f, 4.2f, 11f);
+                    path.quadTo(10.6f, 10.6f, 11f, 4.2f);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    canvas.drawLine(18f, 15.6f, 18f, 19.6f, paint);
+                    canvas.drawLine(16f, 17.6f, 20f, 17.6f, paint);
+                    break;
+                case "radio":
+                    // Radio tower / roaming waves
+                    canvas.drawCircle(12f, 12f, 1.8f, paint);
+                    canvas.drawArc(7.6f, 7.6f, 16.4f, 16.4f, -45f, 90f, false, paint);
+                    canvas.drawArc(7.6f, 7.6f, 16.4f, 16.4f, 135f, 90f, false, paint);
+                    canvas.drawArc(4.2f, 4.2f, 19.8f, 19.8f, -42f, 84f, false, paint);
+                    canvas.drawArc(4.2f, 4.2f, 19.8f, 19.8f, 138f, 84f, false, paint);
+                    break;
+                case "swap":
+                    // Bidirectional source switch arrows
+                    path.moveTo(5f, 9f); path.lineTo(19f, 9f);
+                    path.moveTo(15.2f, 5.4f); path.lineTo(19f, 9f); path.lineTo(15.2f, 12.6f);
+                    path.moveTo(19f, 15.5f); path.lineTo(5f, 15.5f);
+                    path.moveTo(8.8f, 11.9f); path.lineTo(5f, 15.5f); path.lineTo(8.8f, 19.1f);
+                    canvas.drawPath(path, paint);
+                    break;
+                case "ban":
+                    // Dislike / block circle with diagonal slash
+                    canvas.drawCircle(12f, 12f, 8.2f, paint);
+                    canvas.drawLine(6.3f, 6.3f, 17.7f, 17.7f, paint);
+                    break;
+                case "pulse":
+                    // Diagnostic heartbeat / latency line
+                    path.moveTo(3.5f, 12.5f);
+                    path.lineTo(7.2f, 12.5f);
+                    path.lineTo(9.8f, 6.2f);
+                    path.lineTo(13.4f, 17.8f);
+                    path.lineTo(16.2f, 10.5f);
+                    path.lineTo(18f, 12.5f);
+                    path.lineTo(20.5f, 12.5f);
+                    canvas.drawPath(path, paint);
+                    break;
+                case "plat-netease":
+                    // NetEase Cloud: minimalist cloud contour + vinyl center dot
+                    path.moveTo(7.2f, 17.5f);
+                    path.lineTo(16.8f, 17.5f);
+                    path.cubicTo(19.6f, 17.5f, 20.6f, 14.5f, 18.8f, 12.4f);
+                    path.cubicTo(18.5f, 8.8f, 15.2f, 6.5f, 11.8f, 7.2f);
+                    path.cubicTo(9.3f, 7.6f, 7.6f, 9.5f, 7.3f, 11.7f);
+                    path.cubicTo(4.6f, 12.1f, 3.8f, 17.5f, 7.2f, 17.5f);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    canvas.drawCircle(12f, 13.2f, 1.5f, paint);
+                    break;
+                case "plat-qq":
+                    // QQ Music: circular badge with crisp music note
+                    canvas.drawCircle(12f, 12f, 8.4f, paint);
+                    path.moveTo(12.2f, 14.5f);
+                    path.lineTo(12.2f, 7.8f);
+                    path.lineTo(16.2f, 9.2f);
+                    canvas.drawPath(path, paint);
+                    canvas.drawCircle(10.4f, 14.8f, 1.8f, paint);
+                    break;
+                case "plat-kuwo":
+                    // Kuwo Music: rounded square frame with dynamic acoustic wave
+                    canvas.drawRoundRect(4.2f, 4.2f, 19.8f, 19.8f, 4.5f, 4.5f, paint);
+                    canvas.drawLine(8.5f, 9.2f, 8.5f, 14.8f, paint);
+                    canvas.drawLine(12f, 7.2f, 12f, 16.8f, paint);
+                    canvas.drawLine(15.5f, 10.2f, 15.5f, 13.8f, paint);
+                    break;
+                case "plat-kugou":
+                    // Kugou Music: sleek over-ear headphones silhouette
+                    canvas.drawArc(4.8f, 5.2f, 19.2f, 19.6f, 180f, 180f, false, paint);
+                    canvas.drawRoundRect(4.4f, 12.4f, 8.2f, 18.4f, 1.8f, 1.8f, paint);
+                    canvas.drawRoundRect(15.8f, 12.4f, 19.6f, 18.4f, 1.8f, 1.8f, paint);
                     break;
                 case "more":
                     paint.setStyle(Paint.Style.FILL);

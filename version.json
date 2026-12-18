@@ -1,14 +1,14 @@
 {
-  "versionCode": 61,
-  "versionName": "2.1.3",
-  "sha256": "21f4225a943120524d8efa62d029ad104d2e9a256a03a097a22278486381a254",
-  "originUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.3-release.apk",
-  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.3-release.apk",
+  "versionCode": 62,
+  "versionName": "2.1.4",
+  "sha256": "a6f73c29a32ff386460b349e9b71e67226fa92c7e4d3c2f3bafe85065d0e88d2",
+  "originUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.4-release.apk",
+  "downloadUrl": "https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.4-release.apk",
   "mirrors": [
-    "https://dl.chenzijian.cn/shengyu/shengyu-2.1.3-release.apk",
-    "https://gh-proxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.3-release.apk",
-    "https://mirror.ghproxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.3-release.apk"
+    "https://dl.chenzijian.cn/shengyu/shengyu-2.1.4-release.apk",
+    "https://gh-proxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.4-release.apk",
+    "https://mirror.ghproxy.com/https://github.com/Jianzichen/shengyu/releases/latest/download/shengyu-2.1.4-release.apk"
   ],
   "pageUrl": "https://github.com/Jianzichen/shengyu/releases/latest",
-  "notes": "1. 优化底部导航栏交互：新增手指在底栏直接左右滑动切换页面的跟手液态药丸动效与轻微震动反馈\n2. 优化播放控制图标：全站播放与切歌三角形图标升级为圆润柔和圆角造型\n3. 优化连续音源不可用提示：降低播放页错误提示胶囊视觉重量，并对连续自动切源 Toast 增加 10 秒节流与覆盖防刷屏\n4. 修复发现页「继续聆听」重复卡片问题：重新播放已在继续聆听中的歌单时，不再重复展示该歌单内单曲的「最近播放续播」卡片\n5. 增强洛雪自定义音源诊断：支持逐平台实测网易云/QQ/酷我/酷狗并透出真实失败原因"
+  "notes": "1. 修复歌曲受限时未自动切换其他可播平台音源的问题：对齐自动换源与手动切源的 5 秒时长容差并复用歌曲已聚合的多平台轨道\n2. 全面查重并重绘全局单色线性图标：网易云/QQ/酷我/酷狗新增 4 套专属平台图标，区分设置页「音效与均衡器」「洛雪自定义音源」「缓存」「口味画像」及歌曲菜单各项功能图标\n3. 修复打开「选择/切换音源」底部弹窗时首帧闪烁及异步补齐跳动问题\n4. 修复「来源管理与优先级」弹窗内调整平台顺序或开关时关闭再重开的问题，改为原地丝滑刷新\n5. 修复搜索页「最近播放」展开清空记录后，最近播放栏与「全部 XX 首」计数未立即重置的问题\n6. 修复播放无歌词/纯音乐时，歌词页「纯音乐或暂无歌词」与「加载歌词」提示反复跳动的问题"
 }

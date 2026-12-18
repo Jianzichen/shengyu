@@ -32,11 +32,11 @@ import java.util.regex.Pattern;
 
 final class PlaybackFallback {
     static final int STEP_MS = 3_000;
-    private static final int OTHER_DIRECT_STEP_MS = 4_500;
+    private static final int OTHER_DIRECT_STEP_MS = 6_000;
     private static final int LX_STEP_MS = 6_000;
     private static final int NETWORK_BUDGET_MS = 14_000;
     private static final int LX_STARTUP_BUDGET_MS = 2_200;
-    private static final String NEGATIVE_CACHE_REVISION = "5:";
+    private static final String NEGATIVE_CACHE_REVISION = "6:";
     private static final long DAY_MS = TimeUnit.HOURS.toMillis(24);
     private static final long LINK_MS = TimeUnit.SECONDS.toMillis(90);
     private static final ThreadLocal<Long> DEADLINE = new ThreadLocal<>();
@@ -70,6 +70,7 @@ final class PlaybackFallback {
         final List<LxSources.Source> installed;
         final String configuration;
         final boolean allowCrossPlatform;
+        final List<Catalog.Track> knownAlternatives;
         final Map<Route, String> rejected = new HashMap<>();
         final Set<Route> refreshed = new HashSet<>();
         final Set<Route> crossAttempts = ConcurrentHashMap.newKeySet();
@@ -89,11 +90,19 @@ final class PlaybackFallback {
 
         Session(Catalog.Track original, Catalog.Quality quality, List<LxSources.Source> installed,
                 String configuration, boolean allowCrossPlatform) {
+            this(original, quality, installed, configuration, allowCrossPlatform, java.util.Collections.emptyList());
+        }
+
+        Session(Catalog.Track original, Catalog.Quality quality, List<LxSources.Source> installed,
+                String configuration, boolean allowCrossPlatform, List<Catalog.Track> knownAlternatives) {
             this.original = original;
             this.quality = quality;
             this.installed = installed;
             this.configuration = configuration;
             this.allowCrossPlatform = allowCrossPlatform;
+            this.knownAlternatives = knownAlternatives == null
+                    ? java.util.Collections.emptyList()
+                    : new ArrayList<>(knownAlternatives);
             for (Tier tier : Tier.values()) remaining[tier.ordinal()] = tierLimit(tier);
         }
     }
@@ -145,9 +154,14 @@ final class PlaybackFallback {
     }
 
     Session session(Catalog.Track track, Catalog.Quality quality, boolean allowCrossPlatform) {
+        return session(track, quality, allowCrossPlatform, java.util.Collections.emptyList());
+    }
+
+    Session session(Catalog.Track track, Catalog.Quality quality, boolean allowCrossPlatform,
+                    List<Catalog.Track> knownAlternatives) {
         List<LxSources.Source> installed = new ArrayList<>(lx.all());
         installed.sort(Comparator.comparing(source -> health(source).abnormal()));
-        return new Session(track, quality, installed, lx.configuration(), allowCrossPlatform);
+        return new Session(track, quality, installed, lx.configuration(), allowCrossPlatform, knownAlternatives);
     }
 
     boolean canRecover(Catalog.Track track) {
@@ -304,28 +318,44 @@ final class PlaybackFallback {
         if (session.crossMatches != null) return session.crossMatches;
         Catalog.Track track = session.original;
         if (!canMatch(track)) return java.util.Collections.emptyList();
-        List<Callable<Catalog.Page<Catalog.Track>>> jobs = new ArrayList<>();
+        Map<String, Catalog.Track> matches = new LinkedHashMap<>();
         String originalPlatform = LxSources.platform(LxSources.upstream(track));
+        String originalUpstream = LxSources.upstream(track);
+        Set<String> coveredPlayablePlatforms = new HashSet<>();
+        for (Catalog.Track known : session.knownAlternatives) {
+            if (known == null || !known.hasPlaybackReference()) continue;
+            String up = LxSources.upstream(known);
+            if (up.equals(originalUpstream)) continue;
+            if (matches(track, known)) {
+                matches.putIfAbsent(up, known);
+                if (!known.blocksDirectPlayback()) {
+                    coveredPlayablePlatforms.add(LxSources.platform(up));
+                }
+            }
+        }
+        List<Callable<Catalog.Page<Catalog.Track>>> jobs = new ArrayList<>();
         String query = searchTitle(track.title()) + " " + track.artist();
-        int searchTime = Math.min(2_200, Math.max(1_000, remainingNetworkTime() * 2 / 3));
+        int searchTime = Math.min(2_600, Math.max(1_000, remainingNetworkTime() * 2 / 3));
         if (searchTime <= 0) throw new SocketTimeoutException();
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(searchTime);
         for (String platform : ChineseSources.PLATFORMS) {
-            if (LxSources.platformKey(platform).equals(originalPlatform)) continue;
+            String key = LxSources.platformKey(platform);
+            if (key.equals(originalPlatform) || coveredPlayablePlatforms.contains(key)) continue;
             jobs.add(() -> within(deadline, () -> access.search(platform, query)));
         }
-        Map<String, Catalog.Track> matches = new LinkedHashMap<>();
-        for (Future<Catalog.Page<Catalog.Track>> result : workers.invokeAll(jobs, searchTime, TimeUnit.MILLISECONDS)) {
-            try {
-                Catalog.Page<Catalog.Track> page = result.get();
-                for (Catalog.Track candidate : page.items()) {
-                    if (matches(track, candidate)) {
-                        matches.putIfAbsent(LxSources.upstream(candidate), candidate);
+        if (!jobs.isEmpty()) {
+            for (Future<Catalog.Page<Catalog.Track>> result : workers.invokeAll(jobs, searchTime, TimeUnit.MILLISECONDS)) {
+                try {
+                    Catalog.Page<Catalog.Track> page = result.get();
+                    for (Catalog.Track candidate : page.items()) {
+                        if (matches(track, candidate)) {
+                            matches.putIfAbsent(LxSources.upstream(candidate), candidate);
+                        }
                     }
+                    if (page.more()) progress.incomplete = true;
+                } catch (java.util.concurrent.CancellationException | ExecutionException unavailable) {
+                    progress.incomplete = true;
                 }
-                if (page.more()) progress.incomplete = true;
-            } catch (java.util.concurrent.CancellationException | ExecutionException unavailable) {
-                progress.incomplete = true;
             }
         }
         List<Catalog.Track> ordered = new ArrayList<>(matches.values());
@@ -561,7 +591,8 @@ final class PlaybackFallback {
 
     static boolean matches(Catalog.Track original, Catalog.Track candidate) {
         if (original.duration() <= 0 || candidate.duration() <= 0
-                || Math.abs(original.duration() - candidate.duration()) > 3_000) return false;
+                || Math.abs(original.duration() - candidate.duration()) > 5_000) return false;
+        if (Catalog.sameRecording(original, candidate)) return true;
         String title = title(original.title());
         String candidateTitle = title(candidate.title());
         boolean titleMatched = !title.isEmpty() && (title.equals(candidateTitle)

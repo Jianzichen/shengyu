@@ -167,7 +167,7 @@ public class PlaybackFallbackTest {
     @Test public void crossesPlatformsWithStrictTitleArtistAndNearestDuration() throws Exception {
         Catalog.Track song = track("Ｔｅｓｔ　Ｓｏｎｇ（现场版） feat. Someone", "ＣＯＭＰＯＳＥＲ", "kuwo:cross", FULL);
         var wrongArtist = track("Test Song", "Cover Artist", "netease:cover", FULL);
-        var wrongDuration = track("Test Song", "Composer", "netease:edit", FULL - 3_001);
+        var wrongDuration = track("Test Song", "Composer", "netease:edit", FULL - 5_001);
         var wrongTitle = track("Test Song 2", "Composer", "netease:other", FULL);
         var farther = track("Test Song - 伴奏", "Composer", "netease:far", FULL + 3_000);
         var nearest = track("Test Song (Live)", "Composer", "restricted:netease:near", FULL + 400);
@@ -196,6 +196,25 @@ public class PlaybackFallbackTest {
         assertFalse(PlaybackFallback.matches(qq, inst));
         assertFalse(PlaybackFallback.matches(qq, remix));
         assertFalse(PlaybackFallback.matches(qq, dj));
+    }
+
+    @Test public void autoSwitchesAcrossPlatformsWhenDurationDiffersBetweenThreeAndFiveSeconds() throws Exception {
+        install();
+        var netease = track("secret base ~君がくれたもの~ (10 years after Ver.)",
+                "茅野愛衣 / 戸松遥 / 早見沙織", "restricted:netease:28188425", 355_218);
+        var qq = track("secret base ~君がくれたもの~ (10 years after Ver.)",
+                "茅野愛衣 / 戸松遥 / 早見沙織", "qq:001234567890", 352_000);
+        var tooFar = track("secret base ~君がくれたもの~ (10 years after Ver.)",
+                "茅野愛衣 / 戸松遥 / 早見沙織", "kuwo:999999", 349_000);
+        assertTrue(PlaybackFallback.matches(netease, qq));
+        assertFalse(PlaybackFallback.matches(netease, tooFar));
+
+        fixture.matches.put(ChineseSources.QQ, List.of(qq));
+        fixture.directDurations.put(qq.audio(), 352_000L);
+        var hit = fallback.select(session(netease));
+        assertNotNull(hit);
+        assertEquals(PlaybackFallback.Tier.OTHER_DIRECT, hit.route().tier());
+        assertEquals(qq, hit.route().target());
     }
 
     @Test public void replaysRememberedCrossDirectRouteWithoutRedoingCrossPlatformSearch() throws Exception {
